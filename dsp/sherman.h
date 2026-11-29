@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #define SH_MAXEV 48
+typedef struct { float t; unsigned char k, rise; } ShEv;   /* clock edge event */
 
 typedef struct {
     float lp, bp, hp;   /* integrator states (volts) */
@@ -49,6 +50,8 @@ typedef struct {
     float rect_dc, a_rdc;
     float sm_f1, sm_f2, a_sm; int sm_init;   /* knob smoothing (no zipper on MIDI sweeps) */
     float svf_F;         /* fixed Chamberlin coefficient 2 sin(pi/ratio) */
+    ShEv ev0[SH_MAXEV], ev1[SH_MAXEV];   /* per-tick scratch: kept off the stack (the audio
+                                          * can run on the small interrupt stack) */
 } Sherman;
 
 void  sherman_init(Sherman *s, float fs);

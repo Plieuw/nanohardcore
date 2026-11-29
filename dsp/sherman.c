@@ -50,7 +50,7 @@ static const unsigned char HARM_D2[12] = { 0, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18,
 #define BLEED_F0 8000.f   /* clock freq below which the bleed is fully present */
 #define BLEED_F1 20000.f  /* clock freq above which it is gone (inaudible)   */
 
-typedef struct { float t; unsigned char k, rise; } Ev;
+typedef ShEv Ev;
 
 static inline float sc_lim(float v)
 {
@@ -275,7 +275,7 @@ float sherman_tick(Sherman *s, float x)
     s->f[1].dq = s->f[1].sm_damp - q_enh(fclk[1]);
 
     /* ---- events, time-ordered ---- */
-    Ev e0[SH_MAXEV], e1[SH_MAXEV];
+    Ev *e0 = s->ev0, *e1 = s->ev1;
     /* clock feedthrough only becomes audible when the clock itself drops into the audio
      * band: the bottom segment of the cutoff range (fc < ~400 Hz at 50:1). In HARMONICS
      * mode the divided clock rides on the fast master, so filter 1's clock decides. */

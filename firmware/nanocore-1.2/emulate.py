@@ -201,6 +201,15 @@ def chunk(samples):
     out = struct.unpack('<128i', u.mem_read(DOUT, 512))
     return [o / 2147483648.0 for o in out[0::2]], [o / 2147483648.0 for o in out[1::2]], n
 
+# stapeldiepte: de brokverwerker kan ook vanuit de DMA-interrupt draaien, op de kleine
+# interrupt-stack (hooguit ~3 KB, zie docs/eigen-firmware.md). Stack vooraf vullen met een
+# patroon en na afloop de diepst beschreven plek zoeken.
+u.mem_write(STR, b'\xa5' * (0x8000 - 64))
+def stack_depth():
+    m = bytes(u.mem_read(STR, 0x8000 - 64)); i = 0
+    while i < len(m) and m[i] == 0xa5: i += 1
+    return 0x8000 - 64 - i
+native_depth = None
 grace = int(3.0 * FS / N)
 t = 0; native_err = 0.; native_n = []; wet = 0.; own_n = []; amp_skips0 = None
 # native uitgangstrap: x * gain(0x3008ab44) * 0.5 (0x400889ac) * master/100 -> lege keten = 0.5 * x
@@ -212,6 +221,7 @@ for k in range(grace + 200):
         amp_skips0 = fa(4)
     inp = [0.6 if (t + i) % (FS // 4) < 240 else 0.02 * math.sin(2 * math.pi * 220 * (t + i) / FS) for i in range(N)]; t += N
     ol, orr, n = chunk(inp)
+    if k == grace - 1: native_depth = stack_depth(); u.mem_write(STR, b'\xa5' * (0x8000 - 64))
     if k < grace:
         native_n.append(n)
         if k > 4: native_err = max(native_err, max(abs(a - OUT_G * b) for a, b in zip(ol, inp)))   # lege stock-keten: doorgeven
@@ -222,7 +232,8 @@ res['fase_a'] = dict(blocks=fa(0), native_blocks=fa(1), own_blocks=fa(2), reason
                      grace_passthrough_max_err=native_err, wet_peak=wet,
                      native_chunk_instr_avg=sum(native_n) / len(native_n),
                      own_chunk_instr_avg=sum(own_n) / len(own_n), own_chunk_instr_max=max(own_n),
-                     own_load_pct_max=100 * max(own_n) / (4e6 * N / FS * ipt[0]), fault=fault())
+                     own_load_pct_max=100 * max(own_n) / (4e6 * N / FS * ipt[0]), fault=fault(),
+                     stack_native=native_depth, stack_own=stack_depth())
 # één los zwaar blok (bv. een onderbreking door scherm of BLE) mag geen CPU LIMIT geven
 ipt[0] = INSTR_PER_US / 4.0 / 2.0
 chunk([0.3] * N)
@@ -406,6 +417,7 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['midi_pc_active'] == 'native' and res['midi_sysex_like'] == 'native' and res['midi_cc_inactive'] == 'native'
       and res['midi_queued'] == 2 and res['midi_drained'] and res['midi_note_kick_peak'] > 0.05 and res['format']['7:0.5'] == '0' and res['format']['8:1.0'] == 'x16'
       and res['fase_a']['native_blocks'] >= grace and res['fase_a']['own_blocks'] >= 190
+      and res['fase_a']['stack_own'] <= 1024   # interrupt-stack: native ~556 B, beta5 had 2080 B
       and res['fase_a']['grace_passthrough_max_err'] < 1e-4 and res['fase_a']['wet_peak'] > 0.05
       and res['fase_a']['amp_skipped'] >= 190 and res['fase_a']['fault'] == 0
       and res['fase_a']['fault_slow_clock'] in (1, 2) and res['fase_a']['native_after_fault']

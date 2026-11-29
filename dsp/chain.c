@@ -21,6 +21,7 @@
  *            118 Sherman -> Mackie line level 119 auto level
  */
 #include "chain.h"
+#define CHAIN_IN_MAX 4.f   /* CAL: input clamp, 12 dB above full scale (1.0) */
 #include "mathx.h"
 
 #define VOLT_PER_FS 1.0f      /* digital in: 1.0 FS = 1 V (pedal input stage)        */
@@ -171,6 +172,9 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
     }
     for (uint32_t i = 0; i < n; i++) {
         float x = in ? in[i] : 0.f;
+        /* invalid input (NaN, +-inf, absurd levels) would poison every filter state for
+         * good: NaN -> 0, the rest clamped to +-CHAIN_IN_MAX (far above full scale) */
+        x = x > -CHAIN_IN_MAX && x < CHAIN_IN_MAX ? x : (x >= CHAIN_IN_MAX ? CHAIN_IN_MAX : (x <= -CHAIN_IN_MAX ? -CHAIN_IN_MAX : 0.f));
         float acc = detect(c, x);
         if (acc >= 0.f) {                               /* every hit: 909 + gate on */
             if (c->mode != 1) bd909_trigger(&c->bd, (c->acc_fixed ? 1.f : acc) * c->k_acc_amt);

@@ -28,6 +28,9 @@ typedef struct {
 
 void  mc_reset(McCirc *c, float T, int nodes_total, int op_out, int op_p, int op_n, int out);
 void  mc_add(McCirc *c, int type, int a, int b, float val);   /* returns nothing; index = order */
-void  mc_build(McCirc *c);                                     /* after (re)setting values */
+#define MC_SCRATCH (MC_MAXN * MC_MAXN * 2 + MC_MAXN * MC_MAXC)   /* floats */
+/* after (re)setting values; scratch = MC_SCRATCH floats, owned by the caller so the
+ * elimination does not need ~1.6 KB of stack (the audio can run on the interrupt stack) */
+void  mc_build(McCirc *c, float *scratch);
 float mc_tick(McCirc *c, float vin);
 #endif

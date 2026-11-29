@@ -140,6 +140,16 @@ check("ui: B hold on a bipolar control = exactly 0", g["hi_zero"] == "1", g["hi_
 m = re.search(r"draw screens (\d+) outside (\d+)", o)
 check("ui: all screens 16/32 bit, landscape/portrait, inside the buffer", m.group(2) == "0", f"{m.group(1)} schermen")
 
+# robustness: one invalid input sample (NaN / inf / 3e38) must not poison the chain
+bi = build("badin", ["test/badin.c", *DSP])
+o = run([bi])
+ref = float(re.search(r"ref rms ([\d.]+)", o).group(1))
+for nm in ("nan", "inf", "huge"):
+    m = re.search(nm + r" rms ([\d.]+) nonfinite (\d+)", o)
+    r, nf = float(m.group(1)), int(m.group(2))
+    check(f"input: one {nm} sample does not poison the chain", nf == 0 and ref > 0 and abs(r / ref - 1) < 0.1,
+          f"{nf} non-finite, rms after {r:.4f} vs {ref:.4f}")
+
 # freestanding for the pedal: RV32 build without libm/libc and without writable statics
 import shutil
 if shutil.which("clang") and shutil.which("llvm-objdump"):
@@ -154,6 +164,20 @@ if shutil.which("clang") and shutil.which("llvm-objdump"):
         und = [s for s in und if not s.startswith("vec_")]
         check(f"{src} RV32: freestanding, no writable statics", not writable and not und,
               f"writable={writable} undefined={und}")
+
+# stack: the audio can run on the small interrupt stack (docs/eigen-firmware.md), so no
+# DSP function may keep a big buffer on the stack (beta5 had 1.6 KB in mc_build)
+if shutil.which("clang"):
+    worst = []
+    for src in DSP:
+        obj = os.path.join(B, os.path.basename(src) + ".su.o")
+        subprocess.run(["clang", "--target=riscv32-unknown-elf", "-march=rv32imafdc", "-mabi=ilp32d", "-O2",
+                        "-ffreestanding", "-fno-builtin", "-nostdlib", "-msmall-data-limit=0", "-fstack-usage", "-c",
+                        src, "-o", obj], cwd=ROOT, check=True)
+        for line in open(obj[:-2] + ".su"):
+            f = line.split("\t"); worst.append((int(f[1]), f[0].split(":")[-1]))
+    big = max(worst)
+    check("dsp RV32: largest stack frame <= 512 B", big[0] <= 512, f"{big[1]} {big[0]} B")
 
 print(f"\n{len(fails)} failure(s)" + (": " + ", ".join(fails) if fails else ""))
 sys.exit(1 if fails else 0)
