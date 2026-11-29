@@ -343,8 +343,12 @@ quiet['redrawn_after_native_flush'] = scr(2) - f0
 u.mem_write(0x30111620, b'\0\0'); ne = native['enc']
 for ms in (0, 0, 400, 1600, 0, 0): pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch'])
 pwr_ok = pwr['posted'] == [400, 1600, 0] and native['enc'] == ne
-pwr['ms'] = 1600; call(SYM['nc_hc_enc_dispatch']); ui_at(3020 + 3900)
-pwr['ms'] = 0; call(SYM['nc_hc_enc_dispatch'])
+# afteltimer op ons scherm, zelfde schaal als de Livtra-UI: <200 ms niets, 1500 ms = vol
+pw = lambda i: struct.unpack('<I', u.mem_read(SYM['nc_hc_pwr'] + 4 * i, 4))[0]
+timer = []
+for k, ms in enumerate((150, 800, 1600, 0)):
+    pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch']); f0 = scr(2); ui_at(3020 + 3900 + 20 * k); timer.append((pw(2), scr(2) - f0))
+pwr_ok = pwr_ok and timer == [(0, 0), (461, 1), (1000, 1), (0, 1)]
 res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=[scr(3), scr(4), scr(5), scr(6)],
                      pans=pans[:6], boot_frame_match_pct=round(100 * same / (W_ * H_), 2),
                      instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home,
@@ -353,7 +357,7 @@ res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=
                      native_enc_after_takeover=native['enc'] - gr['native_enc'],
                      native_lvgl_after_takeover=native['lvgl'] - gr['native_lvgl'],
                      idle_tick_drew=idle_drew, instr_idle_tick=n_idle, quiet=quiet, lvgl_ticks_on=lvg(0),
-                     power_key_posted=pwr['posted'][:3], power_key_ok=pwr_ok)
+                     power_key_posted=pwr['posted'][:3], power_key_timer=timer, power_key_ok=pwr_ok)
 # 24-bit RGB888 wordt nu ook overgenomen (zoals de native tabel het toelaat)
 sa, ss = ALL['S']
 u.mem_write(sa, bytes(ss)); fbinfo.update(format=8, w=320, h=240); fake_disp()

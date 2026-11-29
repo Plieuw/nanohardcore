@@ -1,5 +1,5 @@
 /* uishot.c - render the HARDCORE UI screens on the host (PPM) for review.
- * usage: uishot OUTDIR   -> home.ppm, blok_<b>_<p>.ppm, portret_home.ppm */
+ * usage: uishot OUTDIR   -> home.ppm, blok_<b>_<p>.ppm, portret_home.ppm, uitzetten.ppm */
 #include <stdio.h>
 #include "../ui/hcui.h"
 
@@ -28,5 +28,8 @@ int main(int argc, char **argv)
     VecFb pf = { px, 240, 320, 240, 16 };
     u.screen = HCUI_HOME; u.block = HCUI_B_SHERMAN; u.bypass = 1;
     hcui_render(&u, &pf, &c, 0); save(argv[1], "portret_home", 240, 320);
+    /* aan/uit-knop ingedrukt: afteltimer halverwege */
+    u.bypass = 0; u.block = HCUI_B_909; u.power_pm = 550;
+    hcui_render(&u, &fb, &c, 0); save(argv[1], "uitzetten", 320, 240);
     return 0;
 }
