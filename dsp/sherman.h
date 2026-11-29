@@ -36,6 +36,7 @@ typedef struct {
     float k_a, k_d, k_s, k_r; /* ADSR */
     float ratio;         /* clock-to-centre ratio, 50 or 100 */
     float fmax;          /* cutoff ceiling (CPU guard) */
+    float lf_top;        /* log2(fmax), set by sherman_update: top of the ADSR sweep */
     /* state */
     ShFilter f[2];
     int   mi;            /* master clock count, integer part (mod D1*D2) */
@@ -58,4 +59,8 @@ void  sherman_init(Sherman *s, float fs);
 void  sherman_update(Sherman *s);           /* call after changing knobs */
 void  sherman_gate(Sherman *s, int on);     /* gate edge: on = trigger (re)starts the ADSR */
 float sherman_tick(Sherman *s, float x);    /* x in volts */
+/* cutoff of one filter: FREQ knob (0..1), ADSR depth (-1..1) and envelope (0..1).
+ * The depth is relative to the FREQ setting: +1 sweeps from FREQ all the way to the top
+ * (fmax), -1 all the way to the bottom of the FREQ range (2 Hz), +0.5 halfway in octaves. */
+float sherman_mod_fc(const Sherman *s, float knob, float depth, float env);
 #endif
