@@ -252,6 +252,22 @@ Bij de overname (`quiet_native_display` in `screen.c`):
    LVGL eeuwig) en pant niet. Omdat LVGL in direct mode in de framebuffer tekent,
    tekent onze UI dan meteen het hele beeld opnieuw. Teller: `nc_hc_lvgl[1]`.
 
+**Aan/uit-knop (vanaf 2026-11-29):** in beta7 werkte uitzetten nog niet. Oorzaak: de
+aan/uit-knop loopt via dezelfde knoppendispatcher `0x40017f72` die na de overname
+helemaal werd overgeslagen.
+
+| stap | bevinding | adres |
+|---|---|---|
+| meten | taak `enc_poll` (elke 2 ms): druktijd van de aan/uit-knop in ms, 16 bit | `0x40043376` → `0x30117f88` |
+| ophalen | geeft de druktijd terug (0 = losgelaten) | `0x400432d8` |
+| doorgeven | in de dispatcher: als vorige of nieuwe waarde ≠ 0 → `0x4001dbd6(ms)`; vorige waarde in `0x30111620` (16 bit) | `0x40017f9c`…`0x40017fb2` |
+| Livtra-UI | LVGL-timer `0x4001d310`: > 1499 ms → uitschakelscherm, `lv_refr_now` (`0x4004cf82`) en een timer van 80 ms naar `0x4001b3ca` → `0x4004332e` → `0x400431e6` (vergrendelpin los = uit). Loslaten vóór 1,5 s annuleert | |
+
+`nc_hc_enc_dispatch` doet na de overname precies die doorgave (zelfde functies, zelfde
+variabele) en verder niets: de rest van de knoppen leest onze UI zelf. De uitschakeling
+zelf blijft dus helemaal native; ons scherm toont "UITZETTEN". `emulate.py` §7: druktijden
+0, 0, 400, 1600, 0, 0 geven precies 400, 1600, 0 door en de native dispatcher draait niet.
+
 **UI** (`ui/hcui.c`, alles vector):
 - Home: de vier blokken met een vectoricoon en hun hoofdwaarde, plus een macrobalk
   (B = FREQ 1).
