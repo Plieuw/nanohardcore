@@ -439,7 +439,8 @@ beschadigen. Veilige opties:
   **De overname staat achter `NC_PRESET_PC_TAKEOVER` en is standaard uit**: een bank die na
   uitzetten leeg is, mag het gedocumenteerde MIDI-gedrag niet veranderen. De vlag gaat pas
   aan samen met opslaan naar de flash.
-- `screen.c` meldt op het scherm `PRESET GELADEN n` of `PRESET LEEG`.
+- `screen.c` meldt `PRESET BEWAARD n`, `PRESET GELADEN n` of `PRESET LEEG`.
+- **A+B lang** opent de RAM-bewaarfunctie: draai A om slot 1…8 te kiezen en laat de combinatie los om op te slaan. Dit schrijft niet naar flash; de bank verdwijnt na uitschakelen.
 - **Opslaan (persistent) is nog niet gebouwd, en dat is een bewuste stop.** De enige veilige
   plek is een Livtra-presetplek via de native schrijver `0x4003785a` (journaal, CRC en
   wisserbeheer doen dan mee, en het preset blijft in de Livtra-editor geldig), maar de
