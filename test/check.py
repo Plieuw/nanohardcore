@@ -49,6 +49,14 @@ check("909 TUNE max 111 Hz @40 ms", abs(st(h[40], 111)) < 1.5, f"{h[40]:.0f} Hz"
 hold = float(re.search(r"hold\(-1dB\) (\d+)ms", mid).group(1))
 check("909 body hold (decay .5)", 30 <= hold <= 80, f"{hold:.0f} ms")
 
+# Sherman ADSR > F: depth relative to the FREQ setting (owner's wish, 2026-11-29)
+v = dict(re.findall(r"(\w+) ([-\d.]+)", run([build("envdepth", ["test/envdepth.c", "dsp/sherman.c"])])))
+v = {k: float(x) for k, x in v.items()}
+check("Sherman ADSR>F +1 sweeps from FREQ to the top, wherever FREQ is", abs(v["up_full_lo"] - 8000) < 10 and abs(v["up_full_hi"] - 8000) < 10, f"{v['up_full_lo']:.0f} / {v['up_full_hi']:.0f} Hz (fmax 8000)")
+check("Sherman ADSR>F +0.5 = halfway in octaves", abs(v["half_lo"] - (200 * 8000) ** 0.5) < 15, f"{v['half_lo']:.0f} Hz (verwacht {(200 * 8000) ** 0.5:.0f})")
+check("Sherman ADSR>F 0 and envelope 0 leave FREQ alone", abs(v["zero"] - 200) < 1 and abs(v["env0"] - 200) < 1, f"{v['zero']:.0f} / {v['env0']:.0f} Hz")
+check("Sherman ADSR>F -1 sweeps down to the bottom (2 Hz)", abs(v["down_full_lo"] - 2) < 0.05, f"{v['down_full_lo']:.2f} Hz")
+
 # Mackie EQ: circuit simulation vs published ranges
 eq = build("eqresp", ["test/eqresp.c", "dsp/mackie.c", "dsp/mkcirc.c"])
 r = lambda o: {int(a): float(b) for a, b in re.findall(r"(\d+):([+-]\d+\.\d)", o)}

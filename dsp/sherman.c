@@ -81,7 +81,6 @@ static inline float tube(float u)
     return u >= 0.f ? POS_SAT * padet(u * (1.f / POS_SAT)) : NEG_SAT * padet(u * (1.f / NEG_SAT));
 }
 
-static float knob_fc(float k) { return 2.f * mx_exp2(12.6f * mx_clamp(k, 0.f, 1.f)); } /* 2 Hz .. 12.4 kHz */
 /* RESO: the LTC1060's Q is set by a resistor ratio (Q = R3/R2 in mode 1), so the pot
  * moves 1/Q logarithmically: a little reso already goes a long way. The knob alone never
  * reaches zero damping; filter 2 is built with more resonance than filter 1. (CAL) */
@@ -101,8 +100,20 @@ static float knob_damp(float r, float qmax_damp)
 static inline float q_enh(float fclk) { float u = fclk * (1.f / QE_FCLK); return QE_AMT * u * (0.6f + 0.4f * u); }
 /* ADSR knob law: 2 ms .. 30 s (manual fig. 22 runs to 30 s), divided by the speed-up */
 static float knob_time(float k) { return 0.002f * mx_exp2(13.87f * mx_clamp(k, 0.f, 1.f)); }
-/* bipolar ADSR amount: exact zero at the centre, square law for fine control near zero */
-static float env_depth_oct(float d) { d = mx_clamp(d, -1.f, 1.f); return 7.f * d * mx_abs(d); }
+/* ADSR > F (owner's wish, 2026-11-29): the depth works relative to the FREQ setting.
+ * +1 = the envelope sweeps from FREQ to the very top (fmax), -1 = down to the bottom of
+ * the FREQ range (2 Hz); in between it is that fraction of the remaining octaves. So the
+ * full depth is always usable, wherever FREQ stands (the old fixed +-7 octaves, square
+ * law, mostly ran into the ceiling or did little). Exact zero at the centre. */
+#define FC_LOG2_MIN 1.f          /* log2(knob_fc(0)) = log2(2 Hz) */
+float sherman_mod_fc(const Sherman *s, float knob, float depth, float env)
+{
+    float base = FC_LOG2_MIN + 12.6f * mx_clamp(knob, 0.f, 1.f);
+    float d = mx_clamp(depth, -1.f, 1.f);
+    float span = d >= 0.f ? s->lf_top - base : base - FC_LOG2_MIN;
+    if (span < 0.f) span = 0.f;
+    return mx_exp2(base + d * span * env);
+}
 
 void sherman_update(Sherman *s)
 {
@@ -120,6 +131,7 @@ void sherman_update(Sherman *s)
     }
     float fmax_cpu = 20.f * s->fs / s->ratio;       /* <= 20 clock edges / sample / filter */
     if (s->fmax > fmax_cpu) s->fmax = fmax_cpu;
+    s->lf_top = mx_log2(s->fmax);
 }
 
 void sherman_init(Sherman *s, float fs)
@@ -243,7 +255,7 @@ float sherman_tick(Sherman *s, float x)
             f->sm_damp  = f->damp  + a * (f->sm_damp  - f->damp);
         }
     }
-    float fc1 = knob_fc(s->sm_f1) * mx_exp2(env_depth_oct(s->k_env1) * s->env);
+    float fc1 = sherman_mod_fc(s, s->sm_f1, s->k_env1, s->env);
     fc1 = mx_clamp(fc1, 0.3f, s->fmax);
     float fclk1 = fc1 * s->ratio;
     float p0[2], p1[2], per[2], doff[2], fclk[2];
@@ -260,7 +272,7 @@ float sherman_tick(Sherman *s, float x)
         float mf = s->mf + inc; int n = (int)mf;
         s->mf = mf - (float)n; s->mi = (s->mi + n) % L;
     } else {
-        float fc2 = knob_fc(s->sm_f2) * mx_exp2(env_depth_oct(s->k_env2) * s->env);
+        float fc2 = sherman_mod_fc(s, s->sm_f2, s->k_env2, s->env);
         fc2 = mx_clamp(fc2, 0.3f, s->fmax);
         fclk[0] = fclk1; fclk[1] = fc2 * s->ratio;
         p0[0] = s->ph1; p1[0] = s->ph1 + fclk[0] * s->dt;
