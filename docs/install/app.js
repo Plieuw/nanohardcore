@@ -17,6 +17,13 @@ const manifestPromise = load(TEST || 'hardcore-1.2.json');
 const OLDER = ['hardcore-1.2-r1.json', 'hardcore-1.2-r2.json', 'hardcore-1.2-r3.json', 'hardcore-1.2-r4.json', 'hardcore-1.2-r5.json', 'hardcore-1.2-r6.json', 'hardcore-1.2-r7.json', 'hardcore-1.2-r8.json', 'hardcore-1.2-r9.json',
   ...(TEST ? ['hardcore-1.2.json'] : Object.values(TESTS))];
 const olderPromise = Promise.all(OLDER.map(load));
+// laat zien welke uitgave deze pagina installeert (een testversie valt op)
+manifestPromise.then(m => {
+  const el = document.getElementById('release'); if (!el) return;
+  el.innerHTML = '';
+  const b = document.createElement('b'); b.textContent = 'Versie: '; el.append(b, m.release || '?');
+  if (TEST) { el.append(' (TESTVERSIE)'); el.style.color = '#c00'; }
+}).catch(() => {});
 manifestPromise.catch(() => {}); olderPromise.catch(() => {});
 
 // identificeer: stock of huidige uitgave (m), of een eerdere uitgave (old)
