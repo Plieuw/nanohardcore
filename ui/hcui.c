@@ -3,7 +3,7 @@
 #include "hcui.h"
 
 /* ---- parameters ---- */
-enum { K_LIN, K_PM, K_BOOL, K_HARM, K_SPEED, K_GMIN, K_RATIO, K_HI3, K_MODE, K_ACCSRC };
+enum { K_LIN, K_PM, K_BOOL, K_HARM, K_HI3, K_ACCSRC, K_MIDF };
 enum { F_FLOAT, F_INT };
 
 typedef struct {
@@ -15,39 +15,39 @@ typedef struct {
 #define FLT(lbl, cc, kind, member) { lbl, cc, kind, F_FLOAT, (uint16_t)offsetof(Chain, member) }
 #define INT(lbl, cc, kind, member) { lbl, cc, kind, F_INT, (uint16_t)offsetof(Chain, member) }
 
-/* order = index; the pages below refer to these indices */
+/* order = index; the pages below refer to these indices. The trigger works and has no
+ * block of its own any more: only its sensitivity is on the home screen (B). Hold-off,
+ * minimum gate, thru and the input mode stay MIDI-only (CC 115, 82, 116, 3). The Sherman
+ * pages follow the Filterbank 2 panel; the model-only controls (clock bleed, clock ratio,
+ * ADSR speed) and the Mackie PAN/MUTE are MIDI-only (CC 90, 106, 5, 18, 19). */
 static const Param P[] = {
-    /* 0  TRIG */
-    FLT("SENS", 114, K_LIN, k_sens),     FLT("HOLD", 115, K_LIN, k_hold),
-    FLT("GATE", 82, K_GMIN, k_gmin),     FLT("THRU", 116, K_LIN, k_thru),
-    INT("INPUT", 3, K_MODE, mode),
-    /* 5  909 */
+    /* 0  home: trigger sensitivity */
+    FLT("TRIG SENS", 114, K_LIN, k_sens),
+    /* 1  909 */
     FLT("TUNE", 20, K_LIN, bd.k_tune),   FLT("DECAY", 21, K_LIN, bd.k_decay),
     FLT("ATTACK", 22, K_LIN, bd.k_attack), FLT("LEVEL", 23, K_LIN, bd.k_level),
-    FLT("ACCENT", 14, K_LIN, k_acc_amt), INT("BRON", 15, K_ACCSRC, acc_fixed),
+    FLT("ACCENT", 14, K_LIN, k_acc_amt), INT("ACC BRON", 15, K_ACCSRC, acc_fixed),
     FLT("PITCH", 16, K_PM, bd.k_pitch),  FLT("DIEPTE", 17, K_PM, bd.k_depth),
-    /* 13 SHERMAN F1 */
-    FLT("FREQ 1", 25, K_LIN, sh.k_f1),   FLT("RESO 1", 26, K_LIN, sh.k_r1),
-    FLT("L-B-H 1", 27, K_LIN, sh.f[0].morph), FLT("CORR 1", 28, K_PM, sh.f[0].corr),
-    /* 17 SHERMAN F2 */
-    FLT("FREQ 2", 29, K_LIN, sh.k_f2),   FLT("RESO 2", 30, K_LIN, sh.k_r2),
-    FLT("L-B-H 2", 31, K_LIN, sh.f[1].morph), FLT("CORR 2", 85, K_PM, sh.f[1].corr),
-    INT("HARM", 86, K_HARM, sh.harm),    FLT("PAR-SER", 87, K_LIN, sh.k_ser),
-    /* 23 SHERMAN ENV */
-    FLT("A", 102, K_LIN, sh.k_a),        FLT("D", 103, K_LIN, sh.k_d),
-    FLT("S", 104, K_LIN, sh.k_s),        FLT("R", 105, K_LIN, sh.k_r),
-    FLT("ENV>F1", 88, K_PM, sh.k_env1),  FLT("ENV>F2", 89, K_PM, sh.k_env2),
-    FLT("SPEED", 5, K_SPEED, sh.k_speed),
-    /* 30 SHERMAN IN */
+    /* 9  SHERMAN F1 (panel: freq, ADSR depth, reso, L-B-H, correction) */
+    FLT("FREQ 1", 25, K_LIN, sh.k_f1),   FLT("ADSR>F1", 88, K_PM, sh.k_env1),
+    FLT("RESO 1", 26, K_LIN, sh.k_r1),   FLT("L-B-H 1", 27, K_LIN, sh.f[0].morph),
+    FLT("CORRECT 1", 28, K_PM, sh.f[0].corr),
+    /* 14 SHERMAN F2 (+ harmonics, which sits on filter 2) */
+    FLT("FREQ 2", 29, K_LIN, sh.k_f2),   FLT("ADSR>F2", 89, K_PM, sh.k_env2),
+    FLT("RESO 2", 30, K_LIN, sh.k_r2),   FLT("L-B-H 2", 31, K_LIN, sh.f[1].morph),
+    FLT("CORRECT 2", 85, K_PM, sh.f[1].corr), INT("HARMONICS", 86, K_HARM, sh.harm),
+    /* 20 SHERMAN ADSR */
+    FLT("ATTACK", 102, K_LIN, sh.k_a),   FLT("DECAY", 103, K_LIN, sh.k_d),
+    FLT("SUSTAIN", 104, K_LIN, sh.k_s),  FLT("RELEASE", 105, K_LIN, sh.k_r),
+    /* 24 SHERMAN IN / ROUTING */
     FLT("INPUT", 24, K_LIN, sh.k_in),    INT("HI", 80, K_HI3, sh.hi_sw),
-    INT("LIMIT", 81, K_BOOL, sh.limit),  FLT("BLEED", 90, K_LIN, sh.k_bleed),
-    FLT("RATIO", 106, K_RATIO, sh.ratio),
-    /* 35 MACKIE */
+    INT("LIMIT", 81, K_BOOL, sh.limit),  FLT("PAR-SER", 87, K_LIN, sh.k_ser),
+    /* 28 MACKIE (channel strip order) */
     FLT("TRIM", 107, K_LIN, mk.k_trim),  INT("LOW CUT", 108, K_BOOL, mk.lowcut),
     FLT("HI", 111, K_PM, mk.k_hi),       FLT("MID", 110, K_PM, mk.k_mid),
-    FLT("LOW", 109, K_PM, mk.k_lo),      FLT("PAN", 18, K_PM, k_pan),
-    FLT("GAIN", 112, K_LIN, mk.k_gain),  INT("MUTE", 19, K_BOOL, mute),
-    /* 43 MACKIE OUT */
+    FLT("MID FREQ", 9, K_MIDF, mk.k_midf), FLT("LOW", 109, K_PM, mk.k_lo),
+    FLT("GAIN", 112, K_LIN, mk.k_gain),
+    /* 35 MACKIE OUT */
     FLT("MAIN", 113, K_LIN, mk.k_main),  FLT("OUT", 117, K_LIN, k_out),
     FLT("LINE", 118, K_LIN, k_line),     INT("AUTO LVL", 119, K_BOOL, autolvl),
 };
@@ -58,14 +58,14 @@ typedef struct { const char *name; uint8_t first, count; } Page;
 typedef struct { const char *name, *tag; VecColor color; uint8_t npages; Page pages[4]; } Block;
 
 static const Block BLOCKS[HCUI_BLOCKS] = {
-    { "TRIG", "TRIG", { 232, 230, 225 }, 1, { { "INGANG", 0, 5 } } },
-    { "909", "909", { 255, 106, 43 }, 2, { { "1", 5, 4 }, { "2", 9, 4 } } },
+    { "909", "909", { 255, 106, 43 }, 2, { { "1", 1, 4 }, { "2", 5, 4 } } },
     { "SHERMAN", "SHRMN", { 242, 194, 48 }, 4,
-      { { "F1", 13, 4 }, { "F2", 17, 6 }, { "ENV", 23, 7 }, { "IN", 30, 5 } } },
-    { "MACKIE", "MACKIE", { 57, 194, 176 }, 2, { { "STRIP", 35, 8 }, { "UIT", 43, 4 } } },
+      { { "F1", 9, 5 }, { "F2", 14, 6 }, { "ADSR", 20, 4 }, { "IN", 24, 4 } } },
+    { "MACKIE", "MACKIE", { 57, 194, 176 }, 2, { { "STRIP", 28, 7 }, { "UIT", 35, 4 } } },
 };
-#define MACRO 13                     /* FREQ 1: B on the home screen */
-static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 0, 6, 13, 35 };   /* value shown per block */
+#define MACRO 0                      /* TRIG SENS: B on the home screen */
+static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28 };   /* value shown per block */
+#define TRIG_COLOR ((VecColor){ 232, 230, 225 })
 
 int hcui_param_count(void) { return NP; }
 const char *hcui_param_label(int i) { return i >= 0 && i < NP ? P[i].label : ""; }
@@ -85,32 +85,29 @@ int hcui_param_get(const Chain *c, int i)
     case K_LIN:   return r127(fget(c, i));
     case K_PM:    { int x = (int)(fget(c, i) * 63.f + (fget(c, i) < 0 ? -.5f : .5f)) + 64; return clamp127(x); }
     case K_BOOL: case K_ACCSRC: return iget(c, i) ? 127 : 0;
-    case K_MODE:  return iget(c, i) ? 127 : 0;
     case K_HARM:  return harm_cc(iget(c, i));
-    case K_SPEED: return r127((4.f - fget(c, i)) * (1.f / 3.f));
-    case K_GMIN:  return r127((fget(c, i) - 0.005f) * 2.f);
-    case K_RATIO: return fget(c, i) > 75.f ? 127 : 0;
+    case K_MIDF:  return r127(fget(c, i));
     case K_HI3:   { int s = iget(c, i); return s <= 0 ? 0 : s == 1 ? 64 : 127; }
     }
     return 0;
 }
 
-int hcui_param_step(const Chain *c, int i, int d, int fine)
+int hcui_param_step(const Chain *c, int i, int d, int step)
 {
     int v = hcui_param_get(c, i);
     if (!d) return v;
     switch (P[i].kind) {
-    case K_BOOL: case K_ACCSRC: case K_MODE: case K_RATIO: return d > 0 ? 127 : 0;
+    case K_BOOL: case K_ACCSRC: return d > 0 ? 127 : 0;
     case K_HI3: { int s = (v < 43 ? 0 : v < 86 ? 1 : 2) + (d > 0 ? 1 : -1); s = s < 0 ? 0 : s > 2 ? 2 : s; return s == 0 ? 0 : s == 1 ? 64 : 127; }
     case K_HARM: { int k = iget(c, i) + (d > 0 ? 1 : -1); k = k < 0 ? 0 : k > 11 ? 11 : k; return harm_cc(k); }
-    default: return clamp127(v + d * (fine ? 1 : 4));
+    default: return clamp127(v + d * (step < 1 ? 1 : step));
     }
 }
 
 static int is_switch(int i)
 {
     int k = P[i].kind;
-    return k == K_BOOL || k == K_ACCSRC || k == K_MODE || k == K_RATIO || k == K_HI3;
+    return k == K_BOOL || k == K_ACCSRC || k == K_HI3;
 }
 
 /* ---- text helpers (no libc) ---- */
@@ -134,12 +131,16 @@ void hcui_param_text(const Chain *c, int i, char *o)
     case K_LIN:   put_int(o, (v * 100 + 63) / 127); return;
     case K_PM:    { int x = v - 64; if (x > 0) *o++ = '+'; put_int(o, x); return; }
     case K_BOOL:  put_str(o, v ? "AAN" : "UIT"); return;
-    case K_ACCSRC: put_str(o, v ? "VAST" : "HIT"); return;
-    case K_MODE:  { int m = iget(c, i); put_str(o, m == 0 ? "TRIG" : m == 1 ? "AUDIO" : "AUD+909"); return; }
+    case K_ACCSRC: put_str(o, v ? "VAST" : "INPUT"); return;
     case K_HARM:  { int k = iget(c, i); put_str(o, HARM[k < 0 ? 0 : k > 11 ? 11 : k]); return; }
-    case K_SPEED: { char *e = put_str(o, "X"); int t = (int)(fget(c, i) * 10.f + .5f); e = put_int(e, t / 10); e = put_str(e, "."); put_int(e, t % 10); return; }
-    case K_GMIN:  { char *e = put_int(o, (int)(fget(c, i) * 1000.f + .5f)); put_str(e, "MS"); return; }
-    case K_RATIO: put_str(o, v ? "100:1" : "50:1"); return;
+    case K_MIDF: {                    /* Hz like the Mackie panel: 100 .. 2.5K .. 8K */
+        float f = 2500.f;             /* 2500 * 80^(v/127 - 93/127), no libm: 63 halvings/doublings */
+        int e = v - 93;               /* each CC step = 80^(1/127) = x1.03509 */
+        float s = e >= 0 ? 1.0350867f : 1.f / 1.0350867f; for (int k = e < 0 ? -e : e; k > 0; k--) f *= s;
+        int hz = (int)(f + .5f);
+        if (hz >= 1000) { char *q = put_int(o, hz / 1000); int d = (hz % 1000 + 50) / 100; if (d == 10) { q = put_int(o, hz / 1000 + 1); d = 0; } q = put_str(q, "."); q = put_int(q, d); put_str(q, "K"); }
+        else put_int(o, (hz + 5) / 10 * 10);
+        return; }
     case K_HI3:   put_str(o, v < 43 ? "CUT" : v < 86 ? "FLAT" : "BOOST"); return;
     }
 }
@@ -178,6 +179,16 @@ static void act_a_press(HcUi *u)
     else { u->page = (uint8_t)((u->page + 1) % BLOCKS[u->block].npages); u->row = 0; }
 }
 
+/* B turns slowly = steps of 1 (fine, every CC value reachable); a quick turn speeds up
+ * to 2 and then 4 per count. No mode to remember and nothing on the screen to check. */
+int hcui_accel(HcUi *u, uint32_t now)
+{
+    if (now - u->b_last <= HCUI_ACCEL_GAP_MS) { if (u->b_run < 255) u->b_run++; }
+    else u->b_run = 0;
+    u->b_last = now;
+    return u->b_run >= 8 ? 4 : u->b_run >= 3 ? 2 : 1;
+}
+
 void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, int b, HcUiOut *out)
 {
     out->n = 0;
@@ -189,7 +200,7 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
     if (da) { act_a_turn(u, da); u->dirty = 1; }
     if (db && c) {
         int i = sel_param(u);
-        int v = hcui_param_step(c, i, db, u->fine);
+        int v = hcui_param_step(c, i, db, hcui_accel(u, now));
         emit(out, P[i].cc, v); u->dirty = 1;
     }
     /* buttons: edges, long presses, the A+B combination */
@@ -226,7 +237,7 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
                 if (c && is_switch(i)) {
                     int v = hcui_param_get(c, i);
                     emit(out, P[i].cc, P[i].kind == K_HI3 ? (v < 43 ? 64 : v < 86 ? 127 : 0) : (v ? 0 : 127));
-                } else u->fine ^= 1;
+                }
                 u->dirty = 1;
             }
         }
@@ -237,7 +248,7 @@ uint32_t hcui_signature(const HcUi *u, const Chain *c, uint32_t now)
 {
     uint32_t h = 2166136261u;
 #define MIX(x) (h = (h ^ (uint32_t)(x)) * 16777619u)
-    MIX(u->screen); MIX(u->block); MIX(u->page); MIX(u->row); MIX(u->fine); MIX(u->bypass);
+    MIX(u->screen); MIX(u->block); MIX(u->page); MIX(u->row); MIX(u->bypass);
     MIX(c != 0); MIX(u->msg && now < u->msg_until); MIX((uintptr_t)u->msg); MIX(u->cpu_pm); MIX(u->power_pm / 25u);
     if (c) {
         MIX(c->trig_count != u->trig_seen || now < u->trig_flash_until);
@@ -323,13 +334,12 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         rx = bx - 6.f;
     }
     if (u->bypass) text_r(fb, rx, 5.f, 9.f, "BYPASS", RED, 1.f);
-    else if (u->fine) text_r(fb, rx, 5.f, 9.f, "FIJN", MUTED, 1.f);
     vec_line(fb, 4.f, 21.f, W - 4.f, 21.f, DIM, .6f);
 
     char val[16];
     if (u->screen == HCUI_HOME) {
-        /* the chain: four blocks (2 x 2 on a portrait panel) */
-        int cols = W >= H ? 4 : 2, rows = HCUI_BLOCKS / cols;
+        /* the chain: three blocks side by side (stacked on a portrait panel) */
+        int cols = W >= H ? HCUI_BLOCKS : 1, rows = (HCUI_BLOCKS + cols - 1) / cols;
         float gap = 6.f, bx0 = 8.f, by0 = 30.f;
         float bw = (W - 2.f * bx0 - gap * (float)(cols - 1)) / (float)cols;
         float bh = (H - by0 - 58.f - gap * (float)(rows - 1)) / (float)rows;
@@ -341,22 +351,28 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             rect(fb, x, y, bw, bh, f ? bk->color : DIM, f ? 1.f : .55f);
             if (f) rect(fb, x + 2.f, y + 2.f, bw - 4.f, bh - 4.f, bk->color, .35f);
             vec_text(fb, x + 5.f, y + 6.f, 8.f, 0.f, bk->tag, bk->color, f ? 1.f : .7f, 0);
-            icon(fb, k, x + 6.f, y + 20.f, bw - 12.f, bh * .34f, bk->color, f ? .9f : .5f);
             int pi = HOME_KEY[k];
-            vec_text(fb, x + 5.f, y + bh - 30.f, 7.f, 0.f, P[pi].label, MUTED, .8f, 0);
             hcui_param_text(c, pi, val);
-            vec_text(fb, x + 5.f, y + bh - 18.f, 10.f, 0.f, val, TXT, 1.f, 0);
-            if (k < HCUI_BLOCKS - 1 && cols == 4)
+            if (cols == 1) {                               /* stacked: picture left, value right */
+                icon(fb, k, x + 6.f, y + 20.f, bw * .55f, bh - 28.f, bk->color, f ? .9f : .5f);
+                text_r(fb, x + bw - 6.f, y + bh * .5f - 12.f, 7.f, P[pi].label, MUTED, .8f);
+                text_r(fb, x + bw - 6.f, y + bh * .5f, 10.f, val, TXT, 1.f);
+            } else {
+                icon(fb, k, x + 6.f, y + 20.f, bw - 12.f, bh * .34f, bk->color, f ? .9f : .5f);
+                vec_text(fb, x + 5.f, y + bh - 30.f, 7.f, 0.f, P[pi].label, MUTED, .8f, 0);
+                vec_text(fb, x + 5.f, y + bh - 18.f, 10.f, 0.f, val, TXT, 1.f, 0);
+            }
+            if (k < HCUI_BLOCKS - 1 && cols == HCUI_BLOCKS)
                 vec_text(fb, x + bw + 1.f, y + bh * .5f - 3.f, 6.f, 0.f, ">", DIM, .8f, 0);
         }
-        /* B = macro (FREQ 1) */
-        float my = H - 46.f;
+        /* B = trigger sensitivity */
+        float my = H - 46.f, lw = vec_text_width(P[MACRO].label, 8.f);
         rect(fb, 8.f, my, W - 16.f, 22.f, DIM, .5f);
-        vec_text(fb, 14.f, my + 7.f, 8.f, 0.f, "B", BLOCKS[HCUI_B_SHERMAN].color, 1.f, 0);
+        vec_text(fb, 14.f, my + 7.f, 8.f, 0.f, "B", TRIG_COLOR, 1.f, 0);
         vec_text(fb, 26.f, my + 7.f, 8.f, 0.f, P[MACRO].label, TXT, 1.f, 0);
         hcui_param_text(c, MACRO, val);
         text_r(fb, W - 14.f, my + 7.f, 8.f, val, TXT, 1.f);
-        bar(fb, 90.f, my + 11.f, W - 150.f, hcui_param_get(c, MACRO), 0, BLOCKS[HCUI_B_SHERMAN].color, 1.f);
+        bar(fb, 34.f + lw, my + 11.f, W - 84.f - lw, hcui_param_get(c, MACRO), 0, TRIG_COLOR, 1.f);
         vec_text(fb, 8.f, H - 15.f, 6.f, 0.f, "A: BLOK  A DRUK: OPEN  A+B: BYPASS", MUTED, .7f, 0);
     } else {
         const Block *bk = &BLOCKS[u->block];

@@ -40,7 +40,7 @@ int main(void)
     }
     /* continuous kinds must be exact for every CC */
     int exact_bad = 0;
-    const char *cont[] = { "SENS", "TUNE", "FREQ 1", "CORR 1", "PAN", "TRIM", "SPEED", "GATE" };
+    const char *cont[] = { "TRIG SENS", "TUNE", "FREQ 1", "CORRECT 1", "MID", "MID FREQ", "TRIM", "LEVEL" };
     for (unsigned k = 0; k < sizeof cont / sizeof *cont; k++) {
         int i = -1; for (int j = 0; j < n; j++) if (!strcmp(hcui_param_label(j), cont[k])) { i = j; break; }
         for (int v = 0; v <= 127; v++) { chain_midi(&C, 0xB0, (uint8_t)hcui_param_cc(i), (uint8_t)v); if (hcui_param_get(&C, i) != v) { exact_bad++; break; } }
@@ -52,15 +52,19 @@ int main(void)
     HcUi u; HcUiOut o; hcui_init(&u); uint32_t t = 0;
 #define STEP(da, db, a, b) do { t += 16; hcui_input(&u, &C, t, da, db, a, b, &o); apply(&o); } while (0)
     STEP(0, 0, 0, 0);
-    int f1 = find("FREQ 1", 25), f1_0 = hcui_param_get(&C, f1);
-    STEP(0, 2, 0, 0); int f1_coarse = hcui_param_get(&C, f1) - f1_0;
-    STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);                     /* B press: fine */
-    int fine = u.fine;
-    int before = hcui_param_get(&C, f1); STEP(0, 1, 0, 0); int f1_fine = hcui_param_get(&C, f1) - before;
+    /* home: B = trigger sensitivity. Slow turn = 1 per count, a quick turn accelerates */
+    int sn = find("TRIG SENS", 114), sn_0 = hcui_param_get(&C, sn);
+    for (int k = 0; k < 5; k++) { STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 1, 0, 0); }
+    int slow = hcui_param_get(&C, sn) - sn_0;                /* 5 slow counts (80 ms apart) */
+    int before = hcui_param_get(&C, sn);
+    for (int k = 0; k < 12; k++) STEP(0, -1, 0, 0);          /* 12 quick counts (16 ms apart) */
+    int fast = before - hcui_param_get(&C, sn);              /* 1+1+1 + 2*5 + 4*4 = 29 */
+    STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);                      /* B press on a knob: no mode, no change */
+    int press_nochange = hcui_param_get(&C, sn) == before - fast;
     for (int k = 0; k < 45; k++) STEP(0, 0, 0, 1);          /* B hold ~0.7 s: back to start value */
-    STEP(0, 0, 0, 0); int f1_reset = hcui_param_get(&C, f1) == f1_0;
+    STEP(0, 0, 0, 0); int f1_reset = hcui_param_get(&C, sn) == sn_0;
     STEP(1, 0, 0, 0); int blk1 = u.block;                   /* A turn: next block */
-    STEP(-2, 0, 0, 0); int blk_wrap = u.block;              /* 1 - 2 -> 3 (wraps) */
+    STEP(-2, 0, 0, 0); int blk_wrap = u.block;              /* 1 - 2 -> 2 (wraps over 3 blocks) */
     STEP(0, 0, 1, 0); STEP(0, 0, 0, 0); int opened = u.screen == HCUI_BLOCK;   /* A press: open MACKIE */
     STEP(1, 0, 0, 0); STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);   /* row 1 = LOW CUT, B press toggles */
     int lc = C.mk.lowcut;
@@ -73,8 +77,8 @@ int main(void)
     /* bipolar reset = exact 0: MACKIE strip HI */
     u.screen = HCUI_BLOCK; u.block = HCUI_B_MACKIE; u.page = 0; u.row = 2;
     STEP(0, 9, 0, 0); for (int k = 0; k < 45; k++) STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);
-    printf("gestures coarse %d fine %d fine_on %d reset %d blk %d wrap %d open %d lowcut %d page2 %d home %d bypass %d bypass_long %d hi_zero %d\n",
-           f1_coarse, f1_fine, fine, f1_reset, blk1, blk_wrap, opened, lc, page2, home, byp, byp_after_long, C.mk.k_hi == 0.f);
+    printf("gestures slow %d fast %d press_nochange %d reset %d blk %d wrap %d open %d lowcut %d page2 %d home %d bypass %d bypass_long %d hi_zero %d\n",
+           slow, fast, press_nochange, f1_reset, blk1, blk_wrap, opened, lc, page2, home, byp, byp_after_long, C.mk.k_hi == 0.f);
 
     /* 3. drawing: every screen, 16 and 32 bit, landscape and portrait, no writes outside */
     int gbad = 0, screens = 0;
@@ -86,7 +90,7 @@ int main(void)
         hcui_render(&v, &fb, &C, 10); screens++;
         for (int b = 0; b < HCUI_BLOCKS; b++) for (int p = 0; p < 4; p++) {
             v.screen = HCUI_BLOCK; v.block = (uint8_t)b; v.page = (uint8_t)p; v.row = 0;
-            if (p >= (b == 2 ? 4 : b == 0 ? 1 : 2)) continue;
+            if (p >= (b == HCUI_B_SHERMAN ? 4 : 2)) continue;
             hcui_render(&v, &fb, &C, 10); screens++;
         }
         vec_boot(&fb, 3000); screens++;

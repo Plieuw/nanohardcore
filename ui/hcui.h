@@ -15,10 +15,11 @@
 #define HCUI_MAX_OUT 16
 
 enum { HCUI_HOME = 0, HCUI_BLOCK = 1 };
-enum { HCUI_B_TRIG, HCUI_B_909, HCUI_B_SHERMAN, HCUI_B_MACKIE, HCUI_BLOCKS };
+enum { HCUI_B_909, HCUI_B_SHERMAN, HCUI_B_MACKIE, HCUI_BLOCKS };
 
 typedef struct {
-    uint8_t screen, block, page, row, fine, bypass;
+    uint8_t screen, block, page, row, b_run, bypass;
+    uint32_t b_last;             /* B turn: time of the last count, b_run = counts in quick succession */
     /* buttons: press time, long-press already fired, combo (A+B) in progress */
     uint8_t a_down, b_down, a_long, b_long, combo, combo_long;
     uint32_t a_t0, b_t0, ab_t0;
@@ -54,5 +55,8 @@ const char *hcui_param_label(int i);
 int hcui_param_cc(int i);
 int hcui_param_get(const Chain *c, int i);              /* current value as CC 0..127 */
 void hcui_param_text(const Chain *c, int i, char *out); /* value as shown, >= 12 bytes */
-int hcui_param_step(const Chain *c, int i, int d, int fine);   /* new CC after d counts */
+int hcui_param_step(const Chain *c, int i, int d, int step);   /* new CC after d counts of size step */
+/* B turn acceleration: step per count from the turning speed (1 slow, 2, 4 fast) */
+int hcui_accel(HcUi *u, uint32_t now_ms);
+#define HCUI_ACCEL_GAP_MS 60u    /* counts closer together than this belong to one quick turn */
 #endif
