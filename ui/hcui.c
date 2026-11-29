@@ -151,6 +151,7 @@ void hcui_init(HcUi *u)
     char *p = (char *)u;
     for (unsigned i = 0; i < sizeof *u; i++) p[i] = 0;
     u->dirty = 1;
+    u->preset_slot = 1;
 }
 
 static void emit(HcUiOut *o, int cc, int v)
@@ -167,6 +168,17 @@ static int sel_param(const HcUi *u)
 }
 
 static void say(HcUi *u, uint32_t now, const char *m) { u->msg = m; u->msg_until = now + 1200u; }
+
+/* melding met het gekozen slot erachter, zonder printf (freestanding) */
+static void preset_say(HcUi *u, uint32_t now, const char *head)
+{
+    char *e = u->preset_msg;
+    while (*head) *e++ = *head++;
+    if (u->preset_slot >= 10u) *e++ = (char)('0' + u->preset_slot / 10u);
+    *e++ = (char)('0' + u->preset_slot % 10u);
+    *e = 0;
+    say(u, now, u->preset_msg);
+}
 
 static void act_a_turn(HcUi *u, int d)
 {
@@ -196,9 +208,9 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
         for (int i = 0; i < NP; i++) u->def[i] = (uint8_t)hcui_param_get(c, i);
         u->have_def = 1;
     }
-    /* turns */
-    if (da) { act_a_turn(u, da); u->dirty = 1; }
-    if (db && c) {
+    /* turns: tijdens A+B hoort A bij het slot, niet bij de rij */
+    if (da && !u->combo) { act_a_turn(u, da); u->dirty = 1; }
+    if (db && c && !u->combo) {
         int i = sel_param(u);
         int v = hcui_param_step(c, i, db, hcui_accel(u, now));
         emit(out, P[i].cc, v); u->dirty = 1;
@@ -210,12 +222,21 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
     if (u->a_down && u->b_down && !u->combo) { u->combo = 1; u->combo_long = 0; u->ab_t0 = now; }
     if (u->combo) {
         if (!u->combo_long && a && b && now - u->ab_t0 >= HCUI_HOLD_MS) {
-            u->combo_long = 1; say(u, now, "PRESETS: FASE C"); u->dirty = 1;
+            u->combo_long = 1; preset_say(u, now, "BEWAAR SLOT "); u->dirty = 1;
+        }
+        if (u->combo_long && da) {                  /* A draaien: slot kiezen 1..8 */
+            int n = (int)u->preset_slot + da;
+            while (n < 1) n += CHAIN_PRESET_SLOTS;
+            while (n > CHAIN_PRESET_SLOTS) n -= CHAIN_PRESET_SLOTS;
+            u->preset_slot = (uint8_t)n;
+            preset_say(u, now, "BEWAAR SLOT "); u->dirty = 1;
         }
         if (!a) u->a_down = 0;
         if (!b) u->b_down = 0;
         if (!u->a_down && !u->b_down) {             /* both released: combo ends */
-            if (!u->combo_long) { u->bypass ^= 1; say(u, now, u->bypass ? "BYPASS" : "KETEN AAN"); }
+            if (u->combo_long) {                    /* loslaten = bewaren */
+                u->preset_save++; preset_say(u, now, "BEWAAR SLOT ");
+            } else { u->bypass ^= 1; say(u, now, u->bypass ? "BYPASS" : "KETEN AAN"); }
             u->combo = 0; u->dirty = 1;
         }
         return;
