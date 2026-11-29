@@ -40,7 +40,7 @@ def build_elf(out):
     ld = out / 'device.ld'
     ld.write_text('ENTRY(nc_octave_dispatch)\nSECTIONS { . = %#x; .text : { *(.text*) } '
                   '.rodata : { *(.rodata*) *(.srodata*) } .data : { *(.data*) *(.sdata*) } '
-                  '.bss : { *(.bss*) *(COMMON) } /DISCARD/ : { *(.comment) *(.note*) '
+                  '.bss : { *(.bss*) *(.sbss*) *(COMMON) } /DISCARD/ : { *(.comment) *(.note*) '
                   '*(.eh_frame*) *(.riscv.attributes) } }\n' % CODE_BASE)
     elf = out / 'device.elf'
     run('ld.lld', '--no-relax', '-T', str(ld), '-Map', str(out / 'device.map'), *objs, '-o', str(elf))
