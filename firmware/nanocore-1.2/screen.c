@@ -298,7 +298,6 @@ static void present(uint32_t now, int boot)
     S.back ^= 1u; S.last_draw = now;
 }
 
-
 /* vervangt lv_timer_handler in de LVGL-taak; geeft de wachttijd in ms terug */
 uint32_t nc_hc_ui_tick(void)
 {
