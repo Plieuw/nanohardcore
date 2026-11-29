@@ -9,9 +9,13 @@ import {get, put, recoveryTarget} from './storage.js';
 const $ = id => document.getElementById(id);
 let mode = 'install', busy = false, critical = false, imported = null, backupURL;
 const load = f => fetch('./' + f).then(r => { if (!r.ok) throw Error('Kon de patch niet laden; ververs de pagina.'); return r.json(); });
-const manifestPromise = load('hardcore-1.2.json');
+// diagnose-testversies alleen via een vaste lijst: install/?test=zonder-ui
+const TESTS = { 'zonder-ui': 'test-zonder-ui-1.2.json' };
+const TEST = TESTS[new URLSearchParams(location.search).get('test')] || null;
+const manifestPromise = load(TEST || 'hardcore-1.2.json');
 // eerdere uitgaven: worden herkend en via de opgeslagen stock-backup geüpgraded of teruggezet
-const OLDER = ['hardcore-1.2-r1.json', 'hardcore-1.2-r2.json', 'hardcore-1.2-r3.json', 'hardcore-1.2-r4.json', 'hardcore-1.2-r5.json', 'hardcore-1.2-r6.json', 'hardcore-1.2-r7.json', 'hardcore-1.2-r8.json', 'hardcore-1.2-r9.json'];
+const OLDER = ['hardcore-1.2-r1.json', 'hardcore-1.2-r2.json', 'hardcore-1.2-r3.json', 'hardcore-1.2-r4.json', 'hardcore-1.2-r5.json', 'hardcore-1.2-r6.json', 'hardcore-1.2-r7.json', 'hardcore-1.2-r8.json', 'hardcore-1.2-r9.json',
+  ...(TEST ? ['hardcore-1.2.json'] : Object.values(TESTS))];
 const olderPromise = Promise.all(OLDER.map(load));
 manifestPromise.catch(() => {}); olderPromise.catch(() => {});
 

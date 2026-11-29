@@ -146,6 +146,8 @@ def main():
     a.add_argument('--re-nanocore', required=True, type=Path)
     a.add_argument('--out', type=Path, default=ROOT / 'build' / 'fw12')
     a.add_argument('--manifest', type=Path)
+    a.add_argument('--test-zonder-ui', action='store_true',
+                   help='diagnose: geen fase-B-haken (Livtra-scherm en knoppen blijven), alleen de HARDCORE-audio')
     args = a.parse_args()
     sys.path.insert(0, str(args.re_nanocore / 'tools' / 'custom_fx'))
     from firmware_identity import identify_firmware
@@ -157,7 +159,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     elf, symbols = build_elf(args.out)
 
-    hooks = octave_120.patches(stock, symbols) + octave_ui_120.patches(stock, symbols) + midi_hook(stock, symbols) + fase_a_hooks(stock, symbols) + fase_b_hooks(stock, symbols)
+    hooks = octave_120.patches(stock, symbols) + octave_ui_120.patches(stock, symbols) + midi_hook(stock, symbols) + fase_a_hooks(stock, symbols) + ([] if args.test_zonder_ui else fase_b_hooks(stock, symbols))
     plan = {'schema_version': 1, 'firmware_version': '1.2', 'elf_sha256': sha(elf), 'patches': hooks}
     image, receipt = package_octave_120.package(stock, elf, plan)
     boot = check_octave_120_boot.check(image, elf)
@@ -169,8 +171,10 @@ def main():
     pad_end = (fit_end + 2047) & ~2047
     if any(stock[fit_end:pad_end]): raise SystemExit('FIT-opvulling is niet leeg')
     manifest = export_octave_web_patch.export(stock[:pad_end], image)
-    manifest.update({'effect': 'HARDCORE', 'release': 'v0.1-beta6',
-                     'replaces': ['native effectketen + versterker/NAM (na 3 s)', 'Livtra-UI en knoppen (na 3 s)'],
+    release = 'v0.1-beta6'
+    replaces = ['native effectketen + versterker/NAM (na 3 s)', 'Livtra-UI en knoppen (na 3 s)']
+    if args.test_zonder_ui: release, replaces = release + '-test-zonder-ui', replaces[:1]
+    manifest.update({'effect': 'HARDCORE', 'release': release, 'replaces': replaces,
                      'workInProgress': True, 'hardwareTested': False,
                      'payloadSha256': boot['payload_sha256'], 'elfSha256': sha(elf)})
     if args.manifest:
