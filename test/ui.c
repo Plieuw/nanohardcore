@@ -77,8 +77,23 @@ int main(void)
     /* bipolar reset = exact 0: MACKIE strip HI */
     u.screen = HCUI_BLOCK; u.block = HCUI_B_MACKIE; u.page = 0; u.row = 2;
     STEP(0, 9, 0, 0); for (int k = 0; k < 45; k++) STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);
-    printf("gestures slow %d fast %d press_nochange %d reset %d blk %d wrap %d open %d lowcut %d page2 %d home %d bypass %d bypass_long %d hi_zero %d\n",
-           slow, fast, press_nochange, f1_reset, blk1, blk_wrap, opened, lc, page2, home, byp, byp_after_long, C.mk.k_hi == 0.f);
+    /* A+B lang = bewaren in een slot: de UI telt de bevestiging, de firmware zet hem om in
+     * een aanvraag en de audiotaak voert die uit (preset_apply). Hier telt alleen het gebaar. */
+    chain_midi(&C, 0xB0, 110, 96);                          /* MID een stand geven */
+    uint8_t sl0 = u.preset_slot, sv0 = u.preset_save;
+    int byp0 = u.bypass;
+    STEP(0, 0, 1, 1); for (int k = 0; k < 45; k++) STEP(0, 0, 1, 1);   /* lange druk */
+    int slot_held = u.preset_slot;
+    STEP(2, 0, 1, 1);                                       /* A draaien: slot +2 */
+    int slot_pick = u.preset_slot;
+    STEP(0, 0, 0, 0);                                       /* loslaten = bewaren */
+    int saves = u.preset_save - sv0;
+    int byp_after = u.bypass;
+    STEP(0, 0, 1, 1); STEP(0, 0, 0, 0);                     /* korte A+B: alleen bypass */
+    int saves_short = u.preset_save - sv0 - saves;
+    printf("gestures slow %d fast %d press_nochange %d reset %d blk %d wrap %d open %d lowcut %d page2 %d home %d bypass %d bypass_long %d hi_zero %d preset_save %d preset_slot %d preset_bypass %d preset_short %d preset_slot0 %d\n",
+           slow, fast, press_nochange, f1_reset, blk1, blk_wrap, opened, lc, page2, home, byp, byp_after_long, C.mk.k_hi == 0.f,
+           saves, slot_pick, byp_after == byp0 && slot_held == sl0, saves_short, sl0);
 
     /* 3. drawing: every screen, 16 and 32 bit, landscape and portrait, no writes outside */
     int gbad = 0, screens = 0;
