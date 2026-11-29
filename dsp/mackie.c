@@ -106,7 +106,7 @@ static void pot(McCirc *c, int top, float R, float pos)    /* pos 0 = wiper at t
 }
 /* HPF nodes */
 enum { Q1 = 2, Q2, Q3, HO, HP_N };
-static void hpf_build_topology(McCirc *c, float T)
+static void hpf_build_topology(McCirc *c, float T, float *scratch)
 {
     mc_reset(c, T, HP_N, HO, Q3, HO, HO);
     mc_add(c, 1, A, Q1, 0.22e-6f);             /* C116 */
@@ -115,7 +115,7 @@ static void hpf_build_topology(McCirc *c, float T)
     mc_add(c, 0, Q2, HO, 1.3e3f);              /* R224 */
     mc_add(c, 1, Q2, Q3, 0.22e-6f);            /* C160 */
     mc_add(c, 0, Q3, G, 62e3f);                /* R220 */
-    mc_build(c);
+    mc_build(c, scratch);
 }
 
 static float g40_of(float a)       /* a: fraction of R605 between top and wiper */
@@ -144,7 +144,7 @@ void mackie_update(Mackie *m)
         pot(&m->eq, 1, 50e3f, 0.5f - 0.5f * m->k_hi);
         pot(&m->eq, 7, 50e3f, 0.5f - 0.5f * m->k_mid);
         pot(&m->eq, 12, 50e3f, 0.5f - 0.5f * m->k_lo);
-        mc_build(&m->eq);
+        mc_build(&m->eq, m->mc_scratch);
         m->eq_hi = m->k_hi; m->eq_mid = m->k_mid; m->eq_lo = m->k_lo; m->eq_built = 1;
     }
     m->g40 = g40_of(gain_taper(m, m->k_gain));
@@ -165,7 +165,7 @@ void mackie_init(Mackie *m, float fs)
         m->a_unity = 0.5f * (lo + hi);
     }
     float T = 0.5f / fs;
-    hpf_build_topology(&m->hpf, T);
+    hpf_build_topology(&m->hpf, T, m->mc_scratch);
     eq_build_topology(&m->eq, T);
     mackie_update(m);
 }

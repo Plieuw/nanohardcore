@@ -15,10 +15,10 @@ void mc_add(McCirc *c, int type, int a, int b, float val)
     e->t = (unsigned char)type; e->a = (unsigned char)a; e->b = (unsigned char)b; e->v = val; e->J = 0.f;
 }
 
-void mc_build(McCirc *c)
+void mc_build(McCirc *c, float *scratch)
 {
     const int n = c->nu;
-    float M[MC_MAXN * MC_MAXN * 2];            /* augmented [M | I] */
+    float *M = scratch;                         /* augmented [M | I] */
     float rin[MC_MAXN];
     for (int i = 0; i < n * n * 2; i++) M[i] = 0.f;
     for (int i = 0; i < n; i++) rin[i] = 0.f;
@@ -62,7 +62,7 @@ void mc_build(McCirc *c)
     int nc = 0;
     for (int k = 0; k < c->ne && nc < MC_MAXC; k++) if (c->el[k].t) c->cap[nc++] = (unsigned char)k;
     c->nc = nc;
-    float P[MC_MAXN * MC_MAXC];                 /* x = win*vin + P*J */
+    float *P = scratch + MC_MAXN * MC_MAXN * 2; /* x = win*vin + P*J */
     for (int i = 0; i < n; i++) for (int j = 0; j < nc; j++) {
         const McEl *e = &c->el[c->cap[j]];
         float s = 0.f;

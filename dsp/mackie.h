@@ -26,6 +26,7 @@ typedef struct {
     /* clip states */
     MkAdaa c7a, c7b, c27, c40, cmx;
     float cmp[13];
+    float mc_scratch[MC_SCRATCH];   /* mc_build work area (off the stack) */
 } Mackie;
 
 void  mackie_init(Mackie *m, float fs);

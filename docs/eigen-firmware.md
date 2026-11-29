@@ -67,6 +67,14 @@ is bewezen.
   - Een tweede pad (`0x400114ee`, vanuit de DMA-interrupt, als een vlag staat) roept
     dezelfde functie direct aan.
   - Gemiste blokken gaan via `0x4000f940(n)` naar de overrun-teller (`0x3008aa00`).
+- **Stack (2026-11-29):** de audiotaak heeft 8 KB stack (`rt_thread_create` bij `0x40014fa0`, prioriteit 3).
+  Het tweede pad vanuit de DMA-interrupt draait op de **interrupt-stack**: top `0x3008d440`
+  (`mscratch`, gezet bij `0x40000030`), data loopt door tot minstens `0x3008c830`, dus hooguit ~3 KB.
+  Gemeten in `emulate.py` (diepste stackgebruik van één brok): native keten 556 B, **beta1–5 2080 B**
+  (`mc_build` 1,6 KB en `sherman_tick` 1 KB aan lokale buffers), beta6 836 B. Vermoedelijke
+  oorzaak van de willekeurige totale vastlopers op de pedal (ook de aan/uit-knop reageert niet):
+  overloop van de interrupt-stack in het systeemgeheugen eronder. Regel: geen DSP-functie
+  > 512 B stack (`make test`), `emulate.py` faalt boven 1024 B.
 - **Blokverwerker `0x30044580`–`~0x300459xx`** (ITCM, ~5 KB)
   - Proloog: `jal t0, 0x4000c3a4`, en `fs0`–`fs9` worden bewaard. Argument `a0` = blokindex.
   - Leest de timer (`0x3004393c`) en houdt min/max/telling bij in de struct op
