@@ -54,6 +54,12 @@
 #define BTN1_SHORT_TAKE   0x40042cd2u
 #define BTN2_SHORT_TAKE   0x40042cfcu
 #define BTN1_LONG_TAKE    0x40042d26u
+/* aan/uit-knop: de taak enc_poll meet de druktijd (0x40043376, elke 2 ms); de
+ * knoppendispatcher (0x40017f9c..0x40017fb2) geeft hem door aan de Livtra-UI-timer
+ * 0x4001d310, die na > 1,5 s de native uitschakeling start (0x4001b3ca). */
+#define PWR_KEY_MS        0x400432d8u   /* () -> druktijd in ms (0 = losgelaten), 16 bit */
+#define PWR_KEY_POST      0x4001dbd6u   /* (ms) -> naar de Livtra-UI */
+#define PWR_KEY_PREV      0x30111620u   /* uint16: vorige waarde (de variabele van de native dispatcher) */
 #define PIN_BTN1          0x30117f78u   /* pin-id van PB.7 */
 #define PIN_BTN2          0x30117f7cu   /* pin-id van PE.11 */
 #define FB_GET_SCREENINFO 0x4662
@@ -154,6 +160,7 @@ enum { WAIT = 0, ON = 1, FAULT = 2 };
 static struct {
     uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown;
     char msg[32], spl_msg[28];
+    const char *pwr_msg;
     void *handle;
     uint8_t *disp;                      /* het native LVGL-display (stilgelegd) */
     FbInfo info;
@@ -164,6 +171,8 @@ static struct {
 volatile uint32_t nc_hc_screen[13];
 /* native LVGL na de overname: lv_timer_handler-aanroepen, onderschepte native flushes */
 volatile uint32_t nc_hc_lvgl[2];
+/* aan/uit-knop na de overname: laatste druktijd (ms), aantal doorgegeven waarden */
+volatile uint32_t nc_hc_pwr[2];
 
 typedef uint64_t (*TicksFn)(void);
 typedef uint32_t (*U32Fn)(void);
@@ -175,6 +184,8 @@ typedef void (*VoidFn)(void);
 typedef void (*InvAreaFn)(void *, const void *);
 typedef void (*InvEnFn)(void *, int);
 typedef void (*PtrFn)(void *);
+typedef uint32_t (*PwrMsFn)(void);
+typedef void (*PwrPostFn)(uint32_t);
 
 static char *put_u(char *d, uint32_t n)
 {
@@ -295,7 +306,7 @@ uint32_t nc_hc_ui_tick(void)
         uint32_t why = (uint32_t)takeover();
         if (!why) why = (uint32_t)quiet_native_display();
         if (why) return fault(why);
-        S.state = ON; nc_hc_screen[0] = ON; S.boot_t0 = now; S.back = 1;
+        S.state = ON; nc_hc_screen[0] = ON; S.boot_t0 = now; S.back = 1; S.pwr_msg = "UITZETTEN";
         hcui_init(&S.ui);
     }
     /* native LVGL-timers blijven lopen (alleen de weergave ligt stil) */
@@ -317,6 +328,9 @@ uint32_t nc_hc_ui_tick(void)
         if (nc_octave_fault == 2) { e = put_u(e, nc_hc_load[3]); *e++ = 'X'; *e++ = ' '; }
         e = put_u(e, (nc_hc_load[2] + 5u) / 10u); *e++ = '%'; *e = 0;
         S.ui.msg = S.msg; S.ui.msg_until = 0xffffffffu; S.ui.dirty = 1;
+    }
+    if (nc_hc_pwr[0] > 1500u && S.ui.msg != S.pwr_msg) {     /* de native uitschakeling loopt */
+        S.ui.msg = S.pwr_msg; S.ui.msg_until = 0xffffffffu; S.ui.dirty = 1;
     }
     if (now - S.cpu_t >= 500u) {                        /* CPU-meter: 2x per seconde, in stappen van 5% */
         S.cpu_t = now;
@@ -346,9 +360,15 @@ uint32_t nc_hc_ui_tick(void)
     return wait;
 }
 
-/* vervangt de native knoppendispatcher in de taak enc_poll */
+/* vervangt de native knoppendispatcher in de taak enc_poll. Na de overname lezen wij
+ * de encoders en knoppen zelf; alleen de aan/uit-knop gaat, precies zoals native, door
+ * naar de (onzichtbare) Livtra-UI, die de pedal uitzet. */
 void nc_hc_enc_dispatch(void)
 {
-    if (S.state == ON) return;                            /* wij lezen de knoppen zelf */
-    ((VoidFn)ENC_DISPATCH)();
+    if (S.state != ON) { ((VoidFn)ENC_DISPATCH)(); return; }
+    uint32_t v = ((PwrMsFn)PWR_KEY_MS)() & 0xffffu;
+    volatile uint16_t *prev = (volatile uint16_t *)PWR_KEY_PREV;
+    if ((*prev | v) & 0xffffu) { ((PwrPostFn)PWR_KEY_POST)(v); nc_hc_pwr[1]++; }
+    *prev = (uint16_t)v;
+    nc_hc_pwr[0] = v;
 }

@@ -262,6 +262,7 @@ FBMEM, HANDLE = 0x301a0000, 0x30190000
 # zoals de pedal het waarschijnlijk meldt: portret, bpp-veld 0, ioctl != 0, smem_len = 1 frame
 fbinfo = {'format': 14, 'bpp': 0, 'w': 240, 'h': 320, 'rc': 0xffffffff, 'frames': 1}
 pans, native = [], {'lvgl': 0, 'enc': 0}
+pwr = {'ms': 0, 'posted': []}                             # aan/uit-knop: druktijd en wat de Livtra-UI kreeg
 pins = {39: 1, 75: 1}                                     # 1 = losgelaten (actief laag)
 u.mem_write(0x30117f78, struct.pack('<I', 39)); u.mem_write(0x30117f7c, struct.pack('<I', 75))
 u.mem_write(0x30118f3c, struct.pack('<I', HANDLE))
@@ -280,7 +281,9 @@ def periph(uc, addr, size, _):
     elif addr == 0x4004f4b8: native['lvgl'] += 1; ret(uc, 7)
     elif addr == 0x40017f72: native['enc'] += 1; ret(uc)
     elif addr == 0x40045290: ret(uc, pins.get(uc.reg_read(r.UC_RISCV_REG_A0), 1))
-hp = [u.hook_add(UC_HOOK_CODE, periph, begin=a, end=a) for a in (0x4005cb68, 0x4004f4b8, 0x40017f72, 0x40045290)]
+    elif addr == 0x400432d8: ret(uc, pwr['ms'])
+    elif addr == 0x4001dbd6: pwr['posted'].append(uc.reg_read(r.UC_RISCV_REG_A0)); ret(uc)
+hp = [u.hook_add(UC_HOOK_CODE, periph, begin=a, end=a) for a in (0x4005cb68, 0x4004f4b8, 0x40017f72, 0x40045290, 0x400432d8, 0x4001dbd6)]
 # native LVGL-display (LVGL 9.2): alleen de velden die de stillegging raakt; de echte
 # lv_inv_area, lv_display_enable_invalidation, lv_timer_pause en flush_ready draaien
 DISP, RTIM = 0x30180000, 0x30180400
@@ -336,6 +339,12 @@ call(dw(0x28), (DISP, STR, FBMEM))
 quiet.update(flush_ready=dw(0x30) == 0, flush_panned=len(pans) - p0, flushes_caught=lvg(1))
 ui_at(3020 + 3870)
 quiet['redrawn_after_native_flush'] = scr(2) - f0
+# aan/uit-knop na de overname: zoals native naar de Livtra-UI (alleen bij een wijziging of ingedrukt)
+u.mem_write(0x30111620, b'\0\0'); ne = native['enc']
+for ms in (0, 0, 400, 1600, 0, 0): pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch'])
+pwr_ok = pwr['posted'] == [400, 1600, 0] and native['enc'] == ne
+pwr['ms'] = 1600; call(SYM['nc_hc_enc_dispatch']); ui_at(3020 + 3900)
+pwr['ms'] = 0; call(SYM['nc_hc_enc_dispatch'])
 res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=[scr(3), scr(4), scr(5), scr(6)],
                      pans=pans[:6], boot_frame_match_pct=round(100 * same / (W_ * H_), 2),
                      instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home,
@@ -343,7 +352,8 @@ res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=
                      cc_queued_by_B=head1 - head0, a_press_opens_block=opened == 1,
                      native_enc_after_takeover=native['enc'] - gr['native_enc'],
                      native_lvgl_after_takeover=native['lvgl'] - gr['native_lvgl'],
-                     idle_tick_drew=idle_drew, instr_idle_tick=n_idle, quiet=quiet, lvgl_ticks_on=lvg(0))
+                     idle_tick_drew=idle_drew, instr_idle_tick=n_idle, quiet=quiet, lvgl_ticks_on=lvg(0),
+                     power_key_posted=pwr['posted'][:3], power_key_ok=pwr_ok)
 # 24-bit RGB888 wordt nu ook overgenomen (zoals de native tabel het toelaat)
 sa, ss = ALL['S']
 u.mem_write(sa, bytes(ss)); fbinfo.update(format=8, w=320, h=240); fake_disp()
@@ -460,6 +470,7 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['fase_b']['native_lvgl_after_takeover'] == res['fase_b']['lvgl_ticks_on'] > 0
       and res['fase_b']['quiet'] == dict(inv_p=0, inv_en_cnt=0, flush_is_ours=True, refr_timer_paused=1, ticks_on=res['fase_b']['quiet']['ticks_on'],
                                          inv_p_after_invalidate=0, flush_ready=True, flush_panned=0, flushes_caught=1, redrawn_after_native_flush=1)
+      and res['fase_b']['power_key_ok']
       and res['fase_b']['no_disp_state'] == 2 and res['fase_b']['no_disp_reason'] == 7
       and res['fase_b']['bad_format_state'] == 2
       and res['fase_b']['bad_format_reason'] == 4 and res['fase_b']['bad_format_return'] == 7
