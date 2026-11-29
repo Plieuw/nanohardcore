@@ -40,7 +40,7 @@ def build_elf(out):
     ld = out / 'device.ld'
     ld.write_text('ENTRY(nc_octave_dispatch)\nSECTIONS { . = %#x; .text : { *(.text*) } '
                   '.rodata : { *(.rodata*) *(.srodata*) } .data : { *(.data*) *(.sdata*) } '
-                  '.bss : { *(.bss*) *(.sbss*) *(COMMON) } /DISCARD/ : { *(.comment) *(.note*) '
+                  '.bss : { *(.bss*) *(COMMON) } /DISCARD/ : { *(.comment) *(.note*) '
                   '*(.eh_frame*) *(.riscv.attributes) } }\n' % CODE_BASE)
     elf = out / 'device.elf'
     run('ld.lld', '--no-relax', '-T', str(ld), '-Map', str(out / 'device.map'), *objs, '-o', str(elf))
@@ -171,7 +171,7 @@ def main():
     pad_end = (fit_end + 2047) & ~2047
     if any(stock[fit_end:pad_end]): raise SystemExit('FIT-opvulling is niet leeg')
     manifest = export_octave_web_patch.export(stock[:pad_end], image)
-    release = 'v0.1-beta9'
+    release = 'v0.1-beta10'
     replaces = ['native effectketen + versterker/NAM (na 3 s)', 'Livtra-UI en knoppen (na 3 s)']
     if args.test_zonder_ui: release, replaces = release + '-test-zonder-ui', replaces[:1]
     manifest.update({'effect': 'HARDCORE', 'release': release, 'replaces': replaces,
