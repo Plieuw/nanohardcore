@@ -14,7 +14,8 @@
  *            87 PAR<>SER 88 ADSR->f1 89 ADSR->f2 (bipolar, 64 = 0) 90 clock bleed
  *            102 A 103 D 104 S 105 R 5 ADSR speed (0 = 4x) 106 clock ratio 50/100
  *            80 HI cut/flat/boost 81 LIMIT 82 minimum gate
- *   Mackie : 107 TRIM 108 LOW CUT 109 LOW 110 MID 111 HI 112 GAIN 18 PAN 19 MUTE 113 MAIN MIX
+ *   Mackie : 107 TRIM 108 LOW CUT 109 LOW 110 MID 9 MID FREQ (93 = 2.5 kHz) 111 HI 112 GAIN
+ *            18 PAN 19 MUTE (MIDI only) 113 MAIN MIX
  *   Input  : 3 mode (0-63 TRIGGER: input fires the 909, 64+ AUDIO: 909 bypassed, input
  *            goes through Sherman + Mackie)
  *   Chain  : 114 trigger sensitivity 115 hold-off 116 thru 117 out level
@@ -91,6 +92,7 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 107: m->k_trim = v; break;    case 108: m->lowcut = d2 >= 64; break;
     case 109: m->k_lo = ccpm(d2); break; case 110: m->k_mid = ccpm(d2); break;
     case 111: m->k_hi = ccpm(d2); break; case 112: m->k_gain = v; break;
+    case 9:   m->k_midf = v; break;                          /* MID FREQ sweep */
     case 113: m->k_main = v; break;
     case 114: c->k_sens = v; break;    case 115: c->k_hold = v; break;
     case 116: c->k_thru = v; break;    case 117: c->k_out = v; break;
