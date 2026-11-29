@@ -162,6 +162,11 @@ check("ui: A press opens / next page, A hold = home", g["open"] == "1" and g["pa
 check("ui: B press toggles a switch (LOW CUT)", g["lowcut"] == "1", g["lowcut"])
 check("ui: A+B press = bypass, A+B hold does not toggle", g["bypass"] == "1" and g["bypass_long"] == "1", f"{g['bypass']}/{g['bypass_long']}")
 check("ui: B hold on a bipolar control = exactly 0", g["hi_zero"] == "1", g["hi_zero"])
+check("ui: A+B hold asks for exactly one preset save", g["preset_save"] == "1", g["preset_save"])
+check("ui: A turn during the hold picks the slot", g["preset_slot"] == "3" and g["preset_slot0"] == "1",
+      f"slot 1 + 2 = {g['preset_slot']}")
+check("ui: saving leaves the sound and bypass alone", g["preset_bypass"] == "1", g["preset_bypass"])
+check("ui: A+B short does not save, only bypass", g["preset_short"] == "0", g["preset_short"])
 m = re.search(r"draw screens (\d+) outside (\d+)", o)
 check("ui: all screens 16/32 bit, landscape/portrait, inside the buffer", m.group(2) == "0", f"{m.group(1)} schermen")
 
