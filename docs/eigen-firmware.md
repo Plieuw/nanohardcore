@@ -272,19 +272,31 @@ pedal uit). Loslaten = blijft aan. Voorbeeld: `docs/img/ui-uitzetten.png`. `emul
 de afteltimer is 0 / 461 / 1000 / 0 promille bij 150 / 800 / 1600 / 0 ms.
 
 **UI** (`ui/hcui.c`, alles vector):
-- Home: de vier blokken met een vectoricoon en hun hoofdwaarde, plus een macrobalk
-  (B = FREQ 1).
-- Blokpagina's: 47 parameters, alle CC's van de keten.
+- Home: drie blokken (909, SHERMAN, MACKIE) met een vectoricoon en hun hoofdwaarde,
+  plus de balk voor B = **TRIG SENS** (triggergevoeligheid). De trigger werkt en heeft
+  geen eigen blok meer (2026-11-29, wens van de eigenaar). Hold-off, minimale gate, thru
+  en de ingangsmodus zijn alleen nog via MIDI te zetten (CC 115, 82, 116, 3).
+- Blokpagina's (38 parameters + TRIG SENS):
+  - 909: TUNE DECAY ATTACK LEVEL · ACCENT, ACC BRON (INPUT = sterkte van de hit, VAST),
+    PITCH, DIEPTE;
+  - SHERMAN, volgens het Filterbank 2-paneel: F1 (FREQ, ADSR>F, RESO, L-B-H, CORRECT),
+    F2 (idem + HARMONICS), ADSR (A D S R), IN (INPUT, HI, LIMIT, PAR-SER). Wat alleen in
+    het model zit (clock bleed, klokratio, ADSR-snelheid) is alleen nog MIDI (CC 90, 106, 5);
+  - MACKIE STRIP: TRIM, LOW CUT, HI, MID, **MID FREQ**, LOW, GAIN · UIT: MAIN, OUT, LINE,
+    AUTO LVL. PAN en MUTE zijn alleen nog MIDI (CC 18, 19).
 - Gebaren zoals in het ontwerp:
   - A draaien = kiezen, A kort = openen/volgende pagina, A lang = home;
-  - B draaien = waarde (grof 4, fijn 1), B kort = fijn of schakelaar omzetten,
-    B lang = beginwaarde (bipolair exact 0);
+  - B draaien = waarde met **versnelling**: langzaam 1 per tel (elke CC-waarde
+    bereikbaar), een snelle draai versnelt naar 2 en daarna 4 per tel (tellen minder dan
+    60 ms na elkaar). Geen fijn-stand meer om te onthouden;
+  - B kort = schakelaar omzetten (op een draaiknop doet hij niets), B lang = beginwaarde
+    (bipolair exact 0);
   - A+B kort = bypass (5 ms ramp), A+B lang = presets (fase C).
 - Waarden komen altijd uit de draaiende keten. Wijzigingen gaan als CC via een eigen
   ring naar de audiotaak.
 - Er wordt alleen opnieuw getekend als het beeld verandert (handtekening over de
   toestand en de zichtbare waarden).
-- Voorbeelden: `docs/img/ui-home.png`, `ui-sherman-env.png`, `ui-portret.png`, of `make ui`.
+- Voorbeelden: `docs/img/ui-home.png`, `ui-mackie.png`, `ui-portret.png`, `ui-uitzetten.png`, of `make ui`.
 
 **Emulatie** (`emulate.py` §7, echte gepatchte image; aicfb-ioctl's, pinnen en de
 native LVGL/knop-functies onderschept):

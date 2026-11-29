@@ -19,7 +19,7 @@ int main(int argc, char **argv)
     VecFb fb = { px, 320, 240, 320, 16 };
     HcUi u; hcui_init(&u); u.block = HCUI_B_909;
     hcui_render(&u, &fb, &c, 0); save(argv[1], "home", 320, 240);
-    static const int np[HCUI_BLOCKS] = { 1, 2, 4, 2 };
+    static const int np[HCUI_BLOCKS] = { 2, 4, 2 };
     for (int b = 0; b < HCUI_BLOCKS; b++) for (int p = 0; p < np[b]; p++) {
         u.screen = HCUI_BLOCK; u.block = (uint8_t)b; u.page = (uint8_t)p; u.row = 1;
         char n[32]; snprintf(n, sizeof n, "blok_%d_%d", b, p);
