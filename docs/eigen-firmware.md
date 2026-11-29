@@ -67,6 +67,21 @@ is bewezen.
   - Een tweede pad (`0x400114ee`, vanuit de DMA-interrupt, als een vlag staat) roept
     dezelfde functie direct aan.
   - Gemiste blokken gaan via `0x4000f940(n)` naar de overrun-teller (`0x3008aa00`).
+- **Vastloper toegewezen (2026-11-29, op de pedal):** beta1–6 vallen na steeds ~dezelfde paar
+  minuten helemaal uit (geen audio, scherm en knoppen bevroren), ook zonder bediening, op
+  batterij én op een lader; de aan/uit-knop werkt onder HARDCORE nooit, ook niet vóór de
+  vastloper. `v0.1-beta6-test-zonder-ui` (fase A zonder de fase-B-haken) **blijft aan**.
+  De oorzaak zit dus in fase B: `nc_hc_ui_tick` vervangt `lv_timer_handler` volledig, zodat
+  geen enkele native LVGL-timer meer draait. Vermoedelijk hangt native huishouding daarvan af
+  (aan/uit-knop, en iets dat na een vaste tijd vastloopt, bv. een wachtrij die niet meer
+  leegloopt). Volgende stap: native `lv_timer_handler` blijven aanroepen maar de native
+  weergave stilleggen (de refresh-timer van het display pauzeren of de flush leeg laten
+  slagen), zodat alleen onze vectorweergave op het scherm komt. De LVGL-taaklus staat op
+  `0x40017a86`: lock `0x40017a6c` → `jal 0x4004f4b8` (gehaakt op `0x40017ab2`) → unlock
+  `0x40017a7a` → `0x40017eb4` → slaap (8–16 ms).
+- De stack-hypothese hieronder bleek niet de oorzaak: de directe route vanuit de
+  DMA-interrupt (`0x400115b8`) draait alleen zolang de audiosemafoor `0x30102e98` nog niet
+  bestaat (opstart), dus nooit met onze keten.
 - **Stack (2026-11-29):** de audiotaak heeft 8 KB stack (`rt_thread_create` bij `0x40014fa0`, prioriteit 3).
   Het tweede pad vanuit de DMA-interrupt draait op de **interrupt-stack**: top `0x3008d440`
   (`mscratch`, gezet bij `0x40000030`), data loopt door tot minstens `0x3008c830`, dus hooguit ~3 KB.
