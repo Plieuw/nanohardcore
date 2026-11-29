@@ -31,6 +31,11 @@ typedef struct {
     uint16_t cpu_pm;             /* audio load in per mille, set by the firmware (0 = hide) */
     uint16_t power_pm;           /* power key hold progress in per mille, set by the firmware
                                     (0 = hide, 1000 = the pedal switches off) */
+    /* fase C: presets. A+B long saves the current state into preset_slot (1..8); turning A
+     * during that hold picks the slot. preset_save counts confirmations: the firmware turns
+     * it into a request and the audio task executes it between two blocks. */
+    uint8_t preset_slot, preset_save;
+    char preset_msg[20];         /* "BEWAAR SLOT n" */
 } HcUi;
 
 typedef struct {
