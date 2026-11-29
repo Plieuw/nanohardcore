@@ -101,6 +101,8 @@ typedef void (*SendFn)(int, int, const void *, uint32_t);
 extern volatile uint32_t nc_hc_spl_req, nc_hc_spl_which;
 /* fase C: presets (adapter.c) */
 extern volatile uint32_t nc_hc_preset_done, nc_hc_preset_slot_now, nc_hc_preset_state;
+/* wachtrij voor een preset-aanvraag: op 1 = bewaren, 2 = laden (adapter.c, preset_apply) */
+extern volatile uint32_t nc_hc_preset_req, nc_hc_preset_op, nc_hc_preset_slot;
 /* toestand, offset, totaal, blokken, crc32 van alles, aanvragen afgehandeld */
 volatile uint32_t nc_hc_spl[6];
 static uint8_t spl_buf[16 + SPL_CHUNK];
@@ -160,7 +162,7 @@ typedef struct {                        /* Luban-Lite aicfb_screeninfo (zoals 0x
 
 enum { WAIT = 0, ON = 1, FAULT = 2 };
 static struct {
-    uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown, preset_shown;
+    uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown, preset_shown, preset_req;
     char msg[32], spl_msg[28], preset_msg[28];
     void *handle;
     uint8_t *disp;                      /* het native LVGL-display (stilgelegd) */
@@ -296,6 +298,7 @@ static void present(uint32_t now, int boot)
     S.back ^= 1u; S.last_draw = now;
 }
 
+
 /* vervangt lv_timer_handler in de LVGL-taak; geeft de wachttijd in ms terug */
 uint32_t nc_hc_ui_tick(void)
 {
@@ -321,6 +324,15 @@ uint32_t nc_hc_ui_tick(void)
     const Chain *c = nc_hc_chain();
     hcui_input(&S.ui, c, now, da, db, a, b, &out);
     for (int k = 0; k < out.n; k++) nc_hc_ui_cc(out.cc[k], out.val[k]);
+    /* fase C: A+B lang in de UI = bewaren. De aanvraag gaat via dezelfde wachtrij als de
+     * PC-recall: wij zetten alleen op/verzoek, preset_apply voert het uit in de audiotaak
+     * tussen twee blokken, dus nooit midden in een sample. */
+    if (S.preset_req != S.ui.preset_save) {
+        S.preset_req = S.ui.preset_save;
+        nc_hc_preset_op = 1u;
+        nc_hc_preset_slot = (uint32_t)(S.ui.preset_slot ? S.ui.preset_slot - 1u : 0u);
+        nc_hc_preset_req++;
+    }
     nc_hc_bypass = S.ui.bypass;
     nc_hc_screen[8] = S.ui.screen; nc_hc_screen[9] = S.ui.block;
     if (nc_octave_fault && S.ui.msg != S.msg) {
@@ -365,6 +377,9 @@ uint32_t nc_hc_ui_tick(void)
         if (nc_hc_preset_state != 3u) { *e++ = ' '; e = put_u(e, nc_hc_preset_slot_now); }
         *e = 0;
         S.ui.msg = S.preset_msg; S.ui.msg_until = now + 2000u;
+        /* A+B bewaart dan in hetzelfde slot als het laatst geladen/bewaarde */
+        if (nc_hc_preset_slot_now >= 1u && nc_hc_preset_slot_now <= CHAIN_PRESET_SLOTS)
+            S.ui.preset_slot = (uint8_t)nc_hc_preset_slot_now;
     }
     uint32_t since = now - S.last_draw;
     if (now - S.boot_t0 < VEC_BOOT_MS) {
