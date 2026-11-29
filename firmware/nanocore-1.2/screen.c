@@ -13,15 +13,37 @@
  *  - 0x40017ab2  jal lv_timer_handler -> jal nc_hc_ui_tick
  *  - 0x40018004  jal 0x40017f72       -> jal nc_hc_enc_dispatch
  * De eerste NC_UI_GRACE_MS na de start van de LVGL-taak draait alles native. Daarna
- * (als aicfb een bruikbaar formaat meldt) draait LVGL niet meer: wij tekenen met de
- * vector-engine in de framebuffer en lezen de encoders en knoppen zelf. Meldt aicfb
- * iets onverwachts, dan blijft alles native (en dat wordt in nc_hc_screen gezet).
+ * (als aicfb een bruikbaar formaat meldt) tekenen wij met de vector-engine in de
+ * framebuffer en lezen de encoders en knoppen zelf. Meldt aicfb iets onverwachts, dan
+ * blijft alles native (en dat wordt in nc_hc_screen gezet).
+ *
+ * Na de overname blijft de native lv_timer_handler elke tick draaien: alle native
+ * LVGL-timers (huishouding, wachtrijen, aan/uit) lopen door. Alleen de native WEERGAVE
+ * ligt stil (LVGL 9.2, display = lv_display_get_default()):
+ *  - lv_inv_area(disp, NULL) wist wat nog ongetekend klaarstond;
+ *  - lv_display_enable_invalidation(disp, false): niets wordt nog ongeldig, dus de
+ *    refresh-timer (die zichzelf pauzeert en alleen bij een REFR_REQUEST hervat) tekent
+ *    niets meer;
+ *  - vangnet: de flush-callback (+0x28) wordt nc_hc_lv_flush: meldt "klaar" zonder te
+ *    pannen. Tekent native toch iets (in direct mode in onze framebuffer), dan tekenen
+ *    wij de volgende tick het hele beeld opnieuw.
  */
 #include <stdint.h>
 #include "../../ui/hcui.h"
 
 #define NATIVE_TICKS      0x4004393cu   /* 64-bit timer, 4 MHz */
 #define LV_TIMER_HANDLER  0x4004f4b8u
+/* LVGL 9.2 in stock 1.2 (docs/eigen-firmware.md, fase B) */
+#define LV_DISP_DEFAULT   0x30118db4u   /* lv_global.disp_default (lv_display_get_default 0x4004fed8) */
+#define LV_INV_AREA       0x4004c952u   /* lv_inv_area(disp, area); NULL = alles wissen (inv_p = 0) */
+#define LV_DISP_INV_EN    0x40050124u   /* lv_display_enable_invalidation(disp, en): inv_en_cnt +-1 */
+#define LV_DISP_FLUSH_RDY 0x4005003eu   /* lv_display_flush_ready(disp): flushing = 0 */
+#define LV_TIMER_PAUSE    0x4004f64eu   /* lv_timer_pause(t): flags(+0x14) |= 1 */
+#define NATIVE_FLUSH_CB   0x40017b86u   /* de native flush (cache, pan, vsync) */
+#define DISP_FLUSH_CB     0x28u
+#define DISP_INV_P        0x264u
+#define DISP_INV_EN_CNT   0x268u
+#define DISP_REFR_TIMER   0x2f8u
 #define ENC_DISPATCH      0x40017f72u
 #define AICFB_HANDLE      0x30118f3cu   /* pointer naar { rt_device *dev; int refs } */
 #define AICFB_CTL         0x4005cb68u   /* (handle, cmd, arg) -> rt_device_control */
@@ -133,12 +155,15 @@ static struct {
     uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown;
     char msg[32], spl_msg[28];
     void *handle;
+    uint8_t *disp;                      /* het native LVGL-display (stilgelegd) */
     FbInfo info;
     HcUi ui;
 } S;
 /* toestand, reden van terugval, frames, formaat, breedte, hoogte, bpp, laatste pan,
  * UI-scherm, gekozen blok, stride, framebuffer, aantal UI-ticks */
 volatile uint32_t nc_hc_screen[13];
+/* native LVGL na de overname: lv_timer_handler-aanroepen, onderschepte native flushes */
+volatile uint32_t nc_hc_lvgl[2];
 
 typedef uint64_t (*TicksFn)(void);
 typedef uint32_t (*U32Fn)(void);
@@ -147,6 +172,9 @@ typedef int (*CtlFn)(void *, int, void *);
 typedef int (*PinFn)(int);
 typedef void (*CleanFn)(void *, int);
 typedef void (*VoidFn)(void);
+typedef void (*InvAreaFn)(void *, const void *);
+typedef void (*InvEnFn)(void *, int);
+typedef void (*PtrFn)(void *);
 
 static char *put_u(char *d, uint32_t n)
 {
@@ -175,6 +203,30 @@ static uint32_t bpp_of(uint32_t mpp)
 {
     uint32_t lv = mpp - 4u <= 10u ? *(const volatile uint8_t *)(LV_FMT_TABLE + mpp - 4u) : 0x10u;
     return lv == 0x12u ? 16u : lv == 0x0fu ? 24u : (lv == 0x10u || lv == 0x11u) ? 32u : 0u;
+}
+
+/* vervangt de native flush-callback zolang ons scherm actief is: niet pannen, alleen
+ * "klaar" melden (anders wacht LVGL eeuwig), en alles opnieuw laten tekenen */
+static void nc_hc_lv_flush(void *disp, const void *area, void *px)
+{
+    (void)area; (void)px;
+    nc_hc_lvgl[1]++;
+    S.ui.dirty = 1; S.last_draw -= 16u;
+    ((PtrFn)LV_DISP_FLUSH_RDY)(disp);
+}
+
+/* het native display vinden en de weergave ervan stilleggen; 0 = gelukt */
+static int quiet_native_display(void)
+{
+    uint8_t *d = *(uint8_t *volatile *)LV_DISP_DEFAULT;
+    if (!d || *(volatile uint32_t *)(d + DISP_FLUSH_CB) != NATIVE_FLUSH_CB) return 7;
+    S.disp = d;
+    ((InvAreaFn)LV_INV_AREA)(d, 0);                       /* wachtende gebieden weg */
+    ((InvEnFn)LV_DISP_INV_EN)(d, 0);                      /* niets wordt nog ongeldig */
+    *(void *volatile *)(d + DISP_FLUSH_CB) = (void *)nc_hc_lv_flush;
+    void *t = *(void *volatile *)(d + DISP_REFR_TIMER);
+    if (t) ((PtrFn)LV_TIMER_PAUSE)(t);
+    return 0;
 }
 
 /* zo dicht mogelijk bij hoe de native displayinit de scherminfo gebruikt: hij kijkt
@@ -241,10 +293,15 @@ uint32_t nc_hc_ui_tick(void)
     if (S.state == WAIT) {
         if (now - S.t0 < NC_UI_GRACE_MS) return native_lvgl();
         uint32_t why = (uint32_t)takeover();
+        if (!why) why = (uint32_t)quiet_native_display();
         if (why) return fault(why);
         S.state = ON; nc_hc_screen[0] = ON; S.boot_t0 = now; S.back = 1;
         hcui_init(&S.ui);
     }
+    /* native LVGL-timers blijven lopen (alleen de weergave ligt stil) */
+    uint32_t wait = native_lvgl();
+    nc_hc_lvgl[0]++;
+    if (wait > 16u) wait = 16u;
     int da, db, a, b;
     read_input(&da, &db, &a, &b);
     HcUiOut out;
@@ -286,7 +343,7 @@ uint32_t nc_hc_ui_tick(void)
         uint32_t sig = hcui_signature(&S.ui, c, now);
         if (S.ui.dirty || sig != S.sig || S.last_draw - S.boot_t0 < VEC_BOOT_MS) { S.sig = sig; present(now, 0); }
     }
-    return 16;
+    return wait;
 }
 
 /* vervangt de native knoppendispatcher in de taak enc_poll */

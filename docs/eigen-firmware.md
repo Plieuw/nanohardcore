@@ -74,11 +74,12 @@ is bewezen.
   De oorzaak zit dus in fase B: `nc_hc_ui_tick` vervangt `lv_timer_handler` volledig, zodat
   geen enkele native LVGL-timer meer draait. Vermoedelijk hangt native huishouding daarvan af
   (aan/uit-knop, en iets dat na een vaste tijd vastloopt, bv. een wachtrij die niet meer
-  leegloopt). Volgende stap: native `lv_timer_handler` blijven aanroepen maar de native
-  weergave stilleggen (de refresh-timer van het display pauzeren of de flush leeg laten
-  slagen), zodat alleen onze vectorweergave op het scherm komt. De LVGL-taaklus staat op
+  leegloopt). De LVGL-taaklus staat op
   `0x40017a86`: lock `0x40017a6c` → `jal 0x4004f4b8` (gehaakt op `0x40017ab2`) → unlock
   `0x40017a7a` → `0x40017eb4` → slaap (8–16 ms).
+- **Oplossing gebouwd (2026-11-29, nog niet op de pedal):** na de overname roept
+  `nc_hc_ui_tick` de native `lv_timer_handler` elke tick weer aan; alleen de native
+  weergave ligt stil (zie fase B, "Native weergave stilleggen").
 - De stack-hypothese hieronder bleek niet de oorzaak: de directe route vanuit de
   DMA-interrupt (`0x400115b8`) draait alleen zolang de audiosemafoor `0x30102e98` nog niet
   bestaat (opstart), dus nooit met onze keten.
@@ -215,13 +216,41 @@ hoort bij de P-extensie (bv. `ADD64`).
   - De eerste 3 s na de start van de LVGL-taak draait LVGL gewoon (regel 2).
   - Daarna vraagt hij de scherminfo op. Bij RGB565 of (A/X)RGB8888, 320×240 of 240×320,
     en genoeg ruimte voor twee buffers neemt onze code het scherm over.
-  - Vanaf dan draait LVGL niet meer. Wij tekenen het opstartscherm en daarna de UI met
+  - Vanaf dan tekent LVGL niet meer (de native timers lopen wel door, zie hieronder). Wij tekenen het opstartscherm en daarna de UI met
     de vector-engine in de achterste buffer, maken de cache schoon, pannen en wachten op
     vsync.
   - Anders blijft alles native (`nc_hc_screen[1]` = reden).
 - `0x40018004`: `jal 0x40017f72` → **`jal nc_hc_enc_dispatch`**. Native zolang onze UI het
   scherm niet heeft, daarna leeg. Onze UI leest dan zelf de encoder-delta's (met de native
   lees-en-wis-functies) en de knop-pinnen (ontdenderd), dus ook lang drukken en A+B.
+
+**Native weergave stilleggen (vanaf 2026-11-29; oplossing voor de vastloper):**
+Na de overname blijft de native `lv_timer_handler` elke tick draaien, vóór onze UI. Alle
+native LVGL-timers (huishouding, wachtrijen, aan/uit) lopen dus door. De wachttijd naar
+de taaklus is het minimum van de native waarde en 16 ms. Het native display wordt
+eenmalig stilgelegd (LVGL **9.2**):
+
+| onderdeel | bevinding | adres |
+|---|---|---|
+| standaarddisplay | `lv_global.disp_default`, gezet door `lv_display_create`; `lv_display_get_default` | `0x30118db4`; `0x4004fed8` |
+| `lv_display_t` | 0x310 B. flush-cb `+0x28` (native `0x40017b86`), `flushing` `+0x30`, `inv_p` `+0x264`, `inv_en_cnt` `+0x268`, refresh-timer `+0x2f8` (periode 10 ms) | |
+| `lv_inv_area(disp, area)` | stopt meteen als invalidatie uit staat; `area` = NULL wist `inv_p` | `0x4004c952` |
+| `lv_display_enable_invalidation` | `inv_en_cnt` ±1; aan zolang > 0 (`0x40050142`) | `0x40050124` |
+| refresh-timer | `0x4004ca3c` pauzeert zichzelf bij elke ronde; de displayevent `0x33` (REFR_REQUEST, uit `lv_inv_area`) hervat hem (`0x4004fd4e`). Pauzeren alleen houdt dus niet | |
+| `lv_timer_t` | periode +0, laatste +4, cb +8, user_data +0xc, herhalingen +0x10, vlaggen +0x14 (bit 0 = gepauzeerd); `lv_timer_pause` / `resume` | `0x4004f64e` / `0x4004f65c` |
+| `lv_display_flush_ready` | `flushing = 0` | `0x4005003e` |
+
+Bij de overname (`quiet_native_display` in `screen.c`):
+1. Controle: het standaarddisplay bestaat en zijn flush-cb is `0x40017b86`. Anders blijft
+   alles native, met reden **7**.
+2. `lv_inv_area(disp, NULL)`: wat nog ongetekend klaarstond, vervalt.
+3. `lv_display_enable_invalidation(disp, false)`: niets wordt meer ongeldig, dus de
+   refresh-timer tekent niets meer en kost ook geen CPU. De native paren (uit/aan bij
+   `0x400592ac`…) laten de teller per saldo op 0.
+4. De refresh-timer wordt gepauzeerd.
+5. Vangnet: de flush-cb wordt `nc_hc_lv_flush`. Die meldt alleen "klaar" (anders wacht
+   LVGL eeuwig) en pant niet. Omdat LVGL in direct mode in de framebuffer tekent,
+   tekent onze UI dan meteen het hele beeld opnieuw. Teller: `nc_hc_lvgl[1]`.
 
 **UI** (`ui/hcui.c`, alles vector):
 - Home: de vier blokken met een vectoricoon en hun hoofdwaarde, plus een macrobalk
@@ -244,7 +273,12 @@ native LVGL/knop-functies onderschept):
 - pan 1, 0, 1, 0;
 - het opstartframe is 100 % pixelgelijk aan de host-render;
 - B +2 levert één CC in de wachtrij, A kort opent een blok;
-- daarna geen native LVGL of knopafhandeling meer;
+- daarna geen native knopafhandeling meer, maar wel elke tick de native
+  `lv_timer_handler` (`nc_hc_lvgl[0]`);
+- het (nagebootste) display: `inv_p` = 0, invalidatie uit, flush-cb van ons, refresh-timer
+  gepauzeerd. De **echte** `lv_inv_area` voegt daarna niets meer toe. Een geforceerde
+  native flush pant niet, meldt "klaar" en geeft één volledige hertekening;
+- geen herkenbaar display → geen overname, reden 7;
 - een tick zonder wijziging tekent niets (~2.600 instructies);
 - RGB888 → geen overname, alles native.
 
@@ -272,6 +306,7 @@ alleen bij een wijziging.
 | 4 | onwaarschijnlijke resolutie |
 | 5 | framebuffer of stride ongeldig |
 | 6 | de UI-haak (`0x40017ab2`) is nooit aangeroepen |
+| 7 | native LVGL-display niet herkend (weergave niet stil te leggen) |
 
 **Hardwaretest v0.1-beta2 (2026-11-28):** het scherm en de knoppen werken op de pedal.
 Na een tijdje verscheen **CPU LIMIT**.
