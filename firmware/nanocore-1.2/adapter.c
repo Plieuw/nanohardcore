@@ -102,11 +102,17 @@ volatile uint32_t nc_hc_midi_head, nc_hc_midi_tail;
 volatile uint32_t nc_hc_midi_count, nc_hc_midi_drop;
 
 #define MAGIC 0x48435231u                       /* "HCR1" */
+
+/* ---- fase C: eigen presets (docs/eigen-firmware.md). Geladen met program change 1..8 op
+ * kanaal 16 (chain_preset_slot_for_pc); de andere kanalen houden de originele
+ * presetwissel. De bank staat in RAM (State), dus na uitzetten leeg: opslaan naar de
+ * flash volgt zodra de native presetindeling uit een echte dump bekend is. */
 typedef struct {
     uint32_t magic;
     float    rate;
     float    controls[CHAIN_DEV_CONTROLS];
     uint32_t valid;
+    uint8_t  preset[CHAIN_PRESET_SLOTS][CHAIN_PRESET_BYTES];
     Chain    chain;
 } State;
 _Static_assert(sizeof(State) <= RING_BYTES, "vergrote ring te klein");
@@ -115,16 +121,35 @@ static State *volatile g_state;
 int nc_hc_fase_a_own(void);
 
 /* 1 = bericht overgenomen (CC, noot aan/uit terwijl HARDCORE het FX2-effect is),
- * 0 = laat de originele firmware het afhandelen (programmawissel, SysEx, klok, ...) */
+ * 0 = laat de originele firmware het afhandelen (programmawissel op de andere kanalen,
+ * SysEx, klok, ...) */
 #define NC_SPL_CC 84
 volatile uint32_t nc_hc_spl_req;          /* telt aanvragen voor een partitie-dump */
 volatile uint32_t nc_hc_spl_which;        /* 1 = spl, 2 = presets, 3 = env */
 static uint32_t spl_last;
+/* fase C: presets. De MIDI-taak zet een aanvraag, de audiotaak voert hem uit tussen twee
+ * blokken (preset_apply), zodat de DSP-toestand nooit midden in een sample wisselt. */
+volatile uint32_t nc_hc_preset_req, nc_hc_preset_op, nc_hc_preset_slot;
+volatile uint32_t nc_hc_preset_done;      /* teller na uitvoeren */
+volatile uint32_t nc_hc_preset_slot_now;  /* laatst bewaarde/geladen slot (1..8) */
+volatile uint32_t nc_hc_preset_state;     /* 1 = bewaard, 2 = geladen, 3 = leeg/ongeldig */
+
+/* fase C: de bank is RAM-only tot opslaan naar de flash bestaat. Daarom staat de
+ * PC-overname standaard UIT: een presetwissel die na uitzetten niets meer onthoudt, mag
+ * het gedocumenteerde MIDI-gedrag van de firmware niet veranderen (docs/ble-midi.md).
+ * Pas aanzetten als een preset ook bewaard blijft. */
+#ifndef NC_PRESET_PC_TAKEOVER
+#define NC_PRESET_PC_TAKEOVER 0
+#endif
 
 int nc_midi_in(uint32_t port, uint32_t status, uint32_t d1, uint32_t d2, uint32_t has_d2)
 {
     uint32_t t = status & 0xf0;
-    if (t != 0xb0 && t != 0x90 && t != 0x80) return 0;
+    if (t != 0xb0 && t != 0x90 && t != 0x80
+#if NC_PRESET_PC_TAKEOVER
+        && t != 0xc0
+#endif
+        ) return 0;
     State *s = g_state;
     int fx2 = s && s->magic == MAGIC && *(volatile uint8_t *)FX2_SUBTYPE_BYTE == 8;
     if (!fx2 && !nc_hc_fase_a_own()) return 0;
@@ -139,6 +164,19 @@ int nc_midi_in(uint32_t port, uint32_t status, uint32_t d1, uint32_t d2, uint32_
         if (which) { spl_last = 0; nc_hc_spl_which = which; nc_hc_spl_req++; }
         return 1;
     }
+#if NC_PRESET_PC_TAKEOVER
+    /* fase C: program change 1..8 op kanaal 16 laadt een eigen preset. Alle andere
+     * kanalen geven 0 terug, dus daar wisselt de originele firmware het Livtra-preset.
+     * De audiotaak laadt het slot tussen twee blokken (preset_apply). */
+    if (t == 0xc0) {
+        int slot = chain_preset_slot_for_pc((uint8_t)(status & 0x0fu), (uint8_t)(d1 & 0x7f));
+        if (slot < 0) return 0;
+        nc_hc_preset_op = 2u;
+        nc_hc_preset_slot = (uint32_t)slot;
+        nc_hc_preset_req++;
+        return 1;
+    }
+#endif
     uint32_t h = midi_head;
     if (h - midi_tail >= MIDI_Q) { nc_hc_midi_drop++; return 1; }
     MidiEv e = { (uint8_t)status, (uint8_t)(d1 & 0x7f), (uint8_t)(has_d2 ? d2 & 0x7f : 0), 0 };
@@ -158,6 +196,23 @@ static void midi_drain(State *s)
         chain_midi(&s->chain, e.st, e.d1, e.d2);
     }
     midi_tail = t;
+}
+
+/* fase C: één preset per blok, in de audiotaak. 1 = bewaard, 2 = geladen, 3 = leeg of
+ * ongeldig slot; preset_state blijft in de firmware staan zodat de UI het kan melden. */
+static void preset_apply(State *s)
+{
+    uint32_t req = nc_hc_preset_req, done = nc_hc_preset_done;
+    __asm__ volatile("" ::: "memory");
+    if (req == done) return;
+    uint32_t op = nc_hc_preset_op, slot = nc_hc_preset_slot % CHAIN_PRESET_SLOTS;
+    int ok = 0;
+    if (op == 1u) ok = chain_preset_save(&s->chain, s->preset[slot]) == CHAIN_PRESET_BYTES;
+    else if (op == 2u) ok = chain_preset_load(&s->chain, s->preset[slot], CHAIN_PRESET_BYTES) == 0;
+    nc_hc_preset_state = ok ? op : 3u;
+    nc_hc_preset_slot_now = slot + 1u;
+    __asm__ volatile("" ::: "memory");
+    nc_hc_preset_done = req;
 }
 
 static State *state_for(void *native_pitch)
@@ -274,6 +329,7 @@ void nc_octave_process(void *family, const float *left, const float *right,
     bytes[FAMILY_SUBTYPE] = 8;
     controls(s, p);
     midi_drain(s);
+    preset_apply(s);
 
     float mono[32], ol[32], or_[32];
     for (uint32_t off = 0; off < frames; off += 32) {
@@ -489,6 +545,7 @@ void nc_hc_dispatch(void *unused, float *in_l, float *in_r, float *out_l, float 
     uint32_t hard = (uint32_t)(block_ticks * (FASE_A_HARD_PERCENT * .01f));
     midi_drain(s);
     ui_drain(s);
+    preset_apply(s);
 
     for (uint32_t off = 0; off < frames; off += 32) {
         uint32_t n = frames - off < 32 ? frames - off : 32;

@@ -49,13 +49,17 @@ USB-MIDI ─┴─> byte-parser 0x4002de1c(poort, buf, len)
 |---|---|---|
 | haak | `firmware/nanocore-1.2/build.py` (`MIDI_HOOK`) | vervangt de 4 bytes op `0x4002db26` door `j nc_midi_gate` (JAL met rd = x0, dus `ra` blijft die van de aanroeper). Weigert te bouwen als de originele bytes niet `efe2fd87` zijn. |
 | poort | `firmware/nanocore-1.2/midi_gate.S` | bewaart `ra`, `a0`–`a4` op de stack (32 bytes, 16-uitgelijnd), roept `nc_midi_in` aan, herstelt alles. Bij 1: `ret` (overgenomen). Bij 0: `li t0,0x4002db2a; li t1,0x4000c3a4; jr t1`, dus exact de verplaatste proloog naspelen. |
-| beslissing + wachtrij | `firmware/nanocore-1.2/adapter.c` (`nc_midi_in`, `midi_drain`) | neemt **alleen** `0x8n`, `0x9n` en `0xBn` over, **en alleen** als HARDCORE geïnitialiseerd is (`g_state`, magic `HCR1`) en het FX2-slot subtype 8 heeft (byte `0x400b0ec1`). Zet het bericht in een ringbuffer van 64 (één schrijver: MIDI-taak). |
+| beslissing + wachtrij | `firmware/nanocore-1.2/adapter.c` (`nc_midi_in`, `midi_drain`) | neemt **alleen** `0x8n`, `0x9n` en `0xBn` over, plus `0xCn` op kanaal 16 als `NC_PRESET_PC_TAKEOVER` aan staat (**standaard uit**, zie §8), **en alleen** als HARDCORE geïnitialiseerd is (`g_state`, magic `HCR1`) en het FX2-slot subtype 8 heeft (byte `0x400b0ec1`). Zet het bericht in een ringbuffer van 64 (één schrijver: MIDI-taak). |
 | toepassen | `nc_octave_process` → `midi_drain` → `chain_midi` | de audiotaak (één lezer) leegt de wachtrij aan het begin van elk blok. De DSP-toestand verandert dus alleen tussen blokken. |
 | DSP-kant | `dsp/chain.c` (`chain_midi`) | CC-tabel (§5), note-on = 909-trigger + gate, note-off telt gehouden noten af. |
 
-**Bewust niet overgenomen** (gaan naar de originele code): programmawissel (`0xCn`),
-aftertouch, pitch bend, systeemberichten, klok, SysEx. En **alle** berichten zolang
-HARDCORE niet het actieve FX2-effect is.
+**Bewust niet overgenomen** (gaan naar de originele code): programmawissel (`0xCn`) op alle
+kanalen zolang `NC_PRESET_PC_TAKEOVER` uit staat — dat is de standaard, omdat de eigen
+presetbank nog niet bewaard blijft en een wissel die niets onthoudt het gedrag van de
+firmware niet hoort te veranderen. Staat de vlag aan, dan is kanaal 16 van HARDCORE
+(zie `docs/eigen-firmware.md` fase C) en blijven kanaal 1–15 native. Verder: aftertouch,
+pitch bend, systeemberichten, klok, SysEx. En **alle** berichten zolang HARDCORE niet het
+actieve FX2-effect is.
 
 **Waarom de originele firmware de overgenomen CC's niet ziet:** de CC-nummers van
 nanohardcore zouden kunnen botsen met de native MIDI-mapping van de pedal, die
@@ -129,7 +133,8 @@ python3 firmware/nanocore-1.2/emulate.py PAD/re-nanocore      # ~5 min
   aanroeper met `sp` intact.
 - **PC, `0xF2` en een CC zonder actief HARDCORE naar de originele code:** de uitvoering
   komt bij helper `0x4000c3a4` aan met `t0 = 0x4002db2a`, ongewijzigde argumenten en
-  dezelfde `sp`.
+  dezelfde `sp`. Met `NC_PRESET_PC_TAKEOVER` aan komt PC 1–8 op kanaal 16 in de
+  presetwachtrij; met de vlag uit gaat elke PC naar de originele code.
 - **Wachtrij geleegd na een blok.**
 - **Een MIDI-noot bij stille input geeft een 909-slag** (piek ~0,8).
 
@@ -139,9 +144,12 @@ Een nieuwe uitgave moet het vorige manifest toevoegen als upgradebron:
 
 ## 8. Uitbreiden: richtlijnen
 
-- **Meer berichttypen overnemen**, bijvoorbeeld PC voor eigen HARDCORE-presets: pas de
-  filter in `nc_midi_in` aan en houd SysEx altijd buiten de haak. Neem nooit `0xF0`–`0xF7`
-  over.
+- **Meer berichttypen overnemen**: pas de filter in `nc_midi_in` aan en houd SysEx altijd
+  buiten de haak. Neem nooit `0xF0`–`0xF7` over.
+- **PC-overname voor eigen presets** bestaat (`chain_preset_slot_for_pc`: PC 1–8 op kanaal
+  16), maar zit achter `NC_PRESET_PC_TAKEOVER` en staat **standaard uit**. Reden: de bank is
+  nog RAM-only en een preset die bij uitzetten leeg is, mag de gedocumenteerde presetwissel
+  niet overnemen. Zet de vlag pas aan samen met opslaan naar de flash (fase C).
 - **Geen werk in de MIDI-taak:** alleen in de wachtrij zetten. DSP-toestand alleen wijzigen
   in `midi_drain`, tussen blokken.
 - **Nieuwe CC's:** in `chain_midi` (`dsp/chain.c`) en in `test/ccmap.c`. CC 120–127

@@ -302,6 +302,58 @@ static void icon(VecFb *fb, int blk, float x, float y, float w, float h, VecColo
     }
 }
 
+/* Serum-geïnspireerde vector-knop. De schaal blijft een 270-gradenboog;
+ * alle punten zijn vaste vectorcoördinaten: geen libm of runtime-trig. */
+static const float KN_X[19] = {
+    -.7071f,-.5f,-.2588f,0.f,.2588f,.5f,.7071f,.8660f,.9659f,1.f,
+    .9659f,.8660f,.7071f,.5f,.2588f,0.f,-.2588f,-.5f,-.7071f
+};
+static const float KN_Y[19] = {
+    -.7071f,-.8660f,-.9659f,-1.f,-.9659f,-.8660f,-.7071f,-.5f,-.2588f,0.f,
+    .2588f,.5f,.7071f,.8660f,.9659f,1.f,.9659f,.8660f,.7071f
+};
+static void arc(VecFb *fb, float x, float y, float r, int a, int b, VecColor c, float I)
+{
+    if (a < 0) a = 0;
+    if (b > 18) b = 18;
+    for (int k = a + 1; k <= b; k++)
+        vec_line(fb, x + KN_X[k-1] * r, y + KN_Y[k-1] * r,
+                 x + KN_X[k] * r, y + KN_Y[k] * r, c, I);
+}
+static void knob(VecFb *fb, float x, float y, float r, int v, int selected,
+                 VecColor c, int mod, int mod_negative)
+{
+    VecColor face = { 34, 37, 43 }, edge = { 105, 110, 119 };
+    arc(fb, x, y, r + 2.f, 0, 18, edge, .65f);
+    arc(fb, x, y, r + 2.f, 0, 18, DIM, .45f);
+    /* 270 graden schaal met een heldere waarde-arc */
+    arc(fb, x, y, r + 2.f, 0, 18, DIM, .55f);
+    int end = (v * 18 + 63) / 127;
+    if (end > 0) arc(fb, x, y, r + 2.f, 0, end, c, selected ? 1.15f : .8f);
+    /* modulatie-ring: Sherman-envelope beweegt vanaf de actuele filterstand */
+    if (mod > 0) {
+        int span = (mod * 8 + 31) / 63;
+        int a = end, b = end + (mod_negative ? -span : span);
+        if (b < 0) b = 0;
+        if (b > 18) b = 18;
+        if (a < b) arc(fb, x, y, r + 6.f, a, b, (VecColor){ 92, 178, 255 }, 1.f);
+        else if (b < a) arc(fb, x, y, r + 6.f, b, a, (VecColor){ 92, 178, 255 }, 1.f);
+        vec_line(fb, x + KN_X[b] * (r + 4.f), y + KN_Y[b] * (r + 4.f),
+                 x + KN_X[b] * (r + 7.f), y + KN_Y[b] * (r + 7.f),
+                 (VecColor){ 92, 178, 255 }, 1.f);
+    }
+    /* open midden en wijzer */
+    for (int k = 0; k < 18; k++)
+        vec_line(fb, x + KN_X[k] * r * .78f, y + KN_Y[k] * r * .78f,
+                 x + KN_X[k+1] * r * .78f, y + KN_Y[k+1] * r * .78f, face, .55f);
+    vec_line(fb, x, y, x + KN_X[end] * (r - 5.f), y + KN_Y[end] * (r - 5.f), c, 1.f);
+    vec_line(fb, x - 2.f, y, x + 2.f, y, edge, .5f);
+    vec_line(fb, x, y - 2.f, x, y + 2.f, edge, .5f);
+    if (selected) {
+        vec_line(fb, x - 3.f, y + r + 10.f, x + 3.f, y + r + 10.f, c, 1.f);
+    }
+}
+
 int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
 {
     float W = (float)fb->w, H = (float)fb->h;
@@ -377,17 +429,42 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
     } else {
         const Block *bk = &BLOCKS[u->block];
         const Page *pg = &bk->pages[u->page];
-        float rh = (H - 30.f - 22.f) / 8.f; if (rh > 30.f) rh = 30.f;
+        /* Grote vector-knoppen in een vast raster: staand (240x320) 2 kolommen en
+         * maximaal 4 rijen, liggend (320x240) 4 kolommen en maximaal 2 rijen. De
+         * encoder kiest nog steeds per rij. */
+        int cols = W > H ? 4 : 2, rows = (pg->count + cols - 1) / cols;
+        float top = 29.f, bottom = 25.f, cellw = (W - 20.f) / (float)cols;
+        float cellh = (H - top - bottom) / (float)rows;
+        float rad = cellh < 78.f ? 15.f : cellh < 100.f ? 19.f : 22.f;
         for (int r = 0; r < pg->count; r++) {
-            int pi = pg->first + r, s = r == u->row;
-            float y = 30.f + rh * (float)r;
-            float I = s ? 1.f : .6f;
-            if (s) { vec_text(fb, 4.f, y + 2.f, 8.f, 0.f, ">", bk->color, 1.f, 0); rect(fb, 14.f, y - 2.f, W - 20.f, rh - 3.f, bk->color, .35f); }
-            vec_text(fb, 18.f, y + 2.f, 8.f, 0.f, P[pi].label, s ? TXT : MUTED, I, 0);
+            int pi = pg->first + r, selected = r == u->row;
+            int col = r % cols, row = r / cols;
+            float cx = 10.f + cellw * ((float)col + .5f);
+            float cy = top + cellh * ((float)row + .5f) - 2.f;
+            float I = selected ? 1.f : .62f;
+            if (selected) rect(fb, 7.f + cellw * (float)col, top + cellh * (float)row + 2.f,
+                               cellw - 4.f, cellh - 4.f, bk->color, .35f);
             hcui_param_text(c, pi, val);
-            text_r(fb, W - 12.f, y + 2.f, 8.f, val, s ? TXT : MUTED, I);
-            if (!is_switch(pi) && P[pi].kind != K_HARM)
-                bar(fb, W * .42f, y + 6.f, W * .32f, hcui_param_get(c, pi), P[pi].kind == K_PM, bk->color, I);
+            float nw = vec_text_width(P[pi].label, 7.f);
+            vec_text(fb, cx - nw * .5f, cy - rad - 12.f, 7.f, 0.f, P[pi].label,
+                     selected ? TXT : MUTED, I, 0);
+            int mod = 0, modneg = 0;
+            if (u->block == HCUI_B_SHERMAN && (pi == 9 || pi == 14)) {
+                int envpi = pi == 9 ? 10 : 15;
+                int env = hcui_param_get(c, envpi) - 64;
+                modneg = env < 0; mod = env < 0 ? -env : env;
+            }
+            int v = is_switch(pi) ? hcui_param_get(c, pi) : hcui_param_get(c, pi);
+            if (is_switch(pi)) v = v ? 127 : 0;
+            knob(fb, cx, cy + 2.f, rad, v, selected, bk->color, mod, modneg);
+            text_r(fb, cx + cellw * .5f - 3.f, cy + rad + 13.f, 8.f, val,
+                   selected ? TXT : MUTED, I);
+            if (u->block == HCUI_B_SHERMAN && (pi == 9 || pi == 14) && mod) {
+                vec_line(fb, cx - 10.f, cy + rad + 22.f, cx - 5.f, cy + rad + 22.f,
+                         (VecColor){ 92, 178, 255 }, 1.f);
+                vec_text(fb, cx - 3.f, cy + rad + 19.f, 5.f, 0.f, "ENV", 
+                         (VecColor){ 92, 178, 255 }, .8f, 0);
+            }
         }
         /* page dots */
         for (int k = 0; k < bk->npages; k++) {

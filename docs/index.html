@@ -125,6 +125,11 @@ GAIN-trap U40A (R565/R605/R570/R555), pan en mute, alles 2× oversampled. De EQ-
 <tr><td>114 · 115 · 116</td><td>triggergevoeligheid · hold-off · thru</td></tr>
 <tr><td>117 · 118 · 119</td><td>output · lijnniveau Sherman→Mackie · auto level</td></tr>
 </table>
+<table>
+<tr><th>CC</th><th>Presets (eigen bank, firmware)</th></tr>
+<tr><td>PC 1–8 · kanaal 16<br>(vlag <code>NC_PRESET_PC_TAKEOVER</code>, standaard uit)</td><td>laadt eigen preset 1–8 · andere kanalen houden de Livtra-presetwissel</td></tr>
+</table>
+<p>Een preset legt elke CC hierboven vast. De bank staat nog in RAM (na uitzetten leeg), daarom staat de PC-overname standaard uit: elke programmawissel gaat naar de originele firmware. Opslaan naar de flash wacht op de native presetindeling uit een echte dump. Getest: laden geeft bit voor bit hetzelfde geluid.</p>
 
 <h2>Status</h2>
 <ul>
