@@ -281,6 +281,19 @@ def periph(uc, addr, size, _):
     elif addr == 0x40017f72: native['enc'] += 1; ret(uc)
     elif addr == 0x40045290: ret(uc, pins.get(uc.reg_read(r.UC_RISCV_REG_A0), 1))
 hp = [u.hook_add(UC_HOOK_CODE, periph, begin=a, end=a) for a in (0x4005cb68, 0x4004f4b8, 0x40017f72, 0x40045290)]
+# native LVGL-display (LVGL 9.2): alleen de velden die de stillegging raakt; de echte
+# lv_inv_area, lv_display_enable_invalidation, lv_timer_pause en flush_ready draaien
+DISP, RTIM = 0x30180000, 0x30180400
+def fake_disp():
+    u.mem_write(DISP, bytes(0x310)); u.mem_write(RTIM, bytes(0x18))
+    u.mem_write(DISP + 0x28, struct.pack('<I', 0x40017b86))          # native flush
+    u.mem_write(DISP + 0x264, struct.pack('<2I', 3, 1))                # inv_p = 3, inv_en_cnt = 1
+    u.mem_write(DISP + 0x2f8, struct.pack('<I', RTIM))
+    u.mem_write(RTIM, struct.pack('<4I', 10, 0, 0x4004ca3c, DISP)); u.mem_write(RTIM + 0x14, b'\x02')
+    u.mem_write(0x30118db4, struct.pack('<I', DISP))
+fake_disp()
+dw = lambda o: struct.unpack('<I', u.mem_read(DISP + o, 4))[0]
+lvg = lambda i: struct.unpack('<I', u.mem_read(SYM['nc_hc_lvgl'] + 4 * i, 4))[0]
 UNIT = 4096                                               # 1 UI-ms = 4096 ticks
 def ui_at(ms):
     toff[0] = ms * UNIT - int(icount[0] / ipt[0])
@@ -311,6 +324,18 @@ pins[39] = 0; ui_at(3020 + 3780); ui_at(3020 + 3800); ui_at(3020 + 3820)
 pins[39] = 1; ui_at(3020 + 3840); ui_at(3020 + 3860)                     # A kort: blok open
 opened = scr(8)
 call(SYM['nc_hc_enc_dispatch'])
+# native weergave stil, native timers lopen door
+quiet = dict(inv_p=dw(0x264), inv_en_cnt=dw(0x268), flush_is_ours=dw(0x28) == SYM['nc_hc_lv_flush'],
+             refr_timer_paused=u.mem_read(RTIM + 0x14, 1)[0] & 1, ticks_on=lvg(0))
+u.mem_write(STR, struct.pack('<4i', 0, 0, 99, 99))                      # een native lv_obj_invalidate
+call(0x4004c952, (DISP, STR))
+quiet['inv_p_after_invalidate'] = dw(0x264)
+f0, p0 = scr(2), len(pans)
+u.mem_write(DISP + 0x30, struct.pack('<I', 1))                          # toch een native flush (flushing = 1)
+call(dw(0x28), (DISP, STR, FBMEM))
+quiet.update(flush_ready=dw(0x30) == 0, flush_panned=len(pans) - p0, flushes_caught=lvg(1))
+ui_at(3020 + 3870)
+quiet['redrawn_after_native_flush'] = scr(2) - f0
 res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=[scr(3), scr(4), scr(5), scr(6)],
                      pans=pans[:6], boot_frame_match_pct=round(100 * same / (W_ * H_), 2),
                      instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home,
@@ -318,15 +343,15 @@ res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=
                      cc_queued_by_B=head1 - head0, a_press_opens_block=opened == 1,
                      native_enc_after_takeover=native['enc'] - gr['native_enc'],
                      native_lvgl_after_takeover=native['lvgl'] - gr['native_lvgl'],
-                     idle_tick_drew=idle_drew, instr_idle_tick=n_idle)
+                     idle_tick_drew=idle_drew, instr_idle_tick=n_idle, quiet=quiet, lvgl_ticks_on=lvg(0))
 # 24-bit RGB888 wordt nu ook overgenomen (zoals de native tabel het toelaat)
 sa, ss = ALL['S']
-u.mem_write(sa, bytes(ss)); fbinfo.update(format=8, w=320, h=240)
+u.mem_write(sa, bytes(ss)); fbinfo.update(format=8, w=320, h=240); fake_disp()
 nl = native['lvgl']; ui_at(100); ui_at(3200); ui_at(3300)
 f24 = bytes(u.mem_read(FBMEM + 320 * 3 * 240 * pans[-1], 320 * 3 * 240))
 res['fase_b'].update(rgb888_state=scr(0), rgb888_lit_bytes=sum(1 for x in f24 if x))
 # onzinnige resolutie: geen overname, alles native, reden 4
-u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=0, h=0)
+u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=0, h=0); fake_disp()
 nl = native['lvgl']; ui_at(100); ui_at(3200); v_bad, _ = ui_at(3300)
 res['fase_b'].update(bad_format_state=scr(0), bad_format_reason=scr(1), bad_format_native=native['lvgl'] - nl, bad_format_return=v_bad)
 # hoorbare diagnose: na 7 s eigen keten zoveel piepjes als de reden (hier 4)
@@ -341,6 +366,11 @@ for k in range(int(1.4 * FS / N)):
 beeps = sum(1 for a_, b_ in zip(energy, energy[1:]) if a_ < 0.05 <= b_)
 call(SYM['nc_hc_ui_cc'], (19, 0))
 res['fase_b'].update(diag_code=struct.unpack('<I', u.mem_read(DG, 4))[0], diag_beeps_heard=beeps, diag_peak=round(max(energy), 3))
+# geen herkenbaar native display: geen overname, alles native, reden 7
+u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=240, h=320); fake_disp(); u.mem_write(DISP + 0x28, struct.pack('<I', 0x40001234))
+ui_at(100); ui_at(3200); ui_at(3300)
+res['fase_b'].update(no_disp_state=scr(0), no_disp_reason=scr(1))
+fake_disp()
 # 8. Fase D1: SPL alleen-lezen uitlezen. Startsein CC 84 'S' 'P' 'L' (USB = poort 0) ->
 #    nc_hc_ui_tick leest de partitie blok voor blok en verstuurt via de ECHTE native
 #    verzender 0x4001854c (7-bit inpakken + framing). Onderschept: de USB-schrijffunctie
@@ -427,7 +457,11 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['fase_b']['state'] == 1 and res['fase_b']['pans'][:4] == [1, 0, 1, 0]
       and res['fase_b']['boot_frame_match_pct'] >= 99.0 and res['fase_b']['cc_queued_by_B'] == 1
       and res['fase_b']['a_press_opens_block'] and res['fase_b']['native_enc_after_takeover'] == 0
-      and res['fase_b']['native_lvgl_after_takeover'] == 0 and res['fase_b']['bad_format_state'] == 2
+      and res['fase_b']['native_lvgl_after_takeover'] == res['fase_b']['lvgl_ticks_on'] > 0
+      and res['fase_b']['quiet'] == dict(inv_p=0, inv_en_cnt=0, flush_is_ours=True, refr_timer_paused=1, ticks_on=res['fase_b']['quiet']['ticks_on'],
+                                         inv_p_after_invalidate=0, flush_ready=True, flush_panned=0, flushes_caught=1, redrawn_after_native_flush=1)
+      and res['fase_b']['no_disp_state'] == 2 and res['fase_b']['no_disp_reason'] == 7
+      and res['fase_b']['bad_format_state'] == 2
       and res['fase_b']['bad_format_reason'] == 4 and res['fase_b']['bad_format_return'] == 7
       and res['fase_b']['idle_tick_drew'] == 0 and res['fase_b']['rgb888_state'] == 1 and res['fase_b']['rgb888_lit_bytes'] > 1000
       and res['fase_b']['diag_code'] == 4 and res['fase_b']['diag_beeps_heard'] == 4
