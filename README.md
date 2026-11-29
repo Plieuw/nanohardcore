@@ -144,9 +144,10 @@ CC 120–127 zijn in de MIDI-standaard kanaalmodusberichten (All Sound Off, Rese
 | 107 | TRIM (−15…+45 dB) |
 | 108 | LOW CUT 75 Hz (≥ 64 = aan) |
 | 109 / 110 / 111 | EQ LOW / MID / HI (±15 / ±13 / ±15 dB, 64 = vlak) |
+| 9 | MID FREQ (~100 Hz…8 kHz, 93 = 2,5 kHz zoals de vaste mid van de 1202) |
 | 112 | GAIN (unity bij ~96, max +10 dB) |
-| 18 | PAN (stereo-uitgang, constant power, midden = unity per kant) |
-| 19 | MUTE (≥ 64, met een ramp van 5 ms) |
+| 18 | PAN (stereo-uitgang, constant power, midden = unity per kant; alleen MIDI) |
+| 19 | MUTE (≥ 64, met een ramp van 5 ms; alleen MIDI) |
 | 113 | MAIN MIX (unity bij ~96) |
 
 **Keten**
@@ -160,7 +161,7 @@ CC 120–127 zijn in de MIDI-standaard kanaalmodusberichten (All Sound Off, Rese
 | 118 | Sherman → Mackie lijnniveau (64 = −10 dBV) |
 | 119 | auto level (≥ 64 aan) |
 
-Getest (`test/ccmap.c`): elk van de 46 CC's verandert de output aantoonbaar; CC 120–127 doen niets.
+Getest (`test/ccmap.c`): elk van de 47 CC's verandert de output aantoonbaar; CC 120–127 doen niets.
 
 
 **Gain staging Mackie:** de Sherman levert nominaal lijnniveau aan de Mackie (CC 118). TRIM staat standaard op 0 dB (CC 107 = 32), dus schoon. De eerste stap die clipt is U40A: de GAIN-versterker draait ~11,5 dB heet en de mixbus haalt dat later terug. Die clipt bij ~+14 dB TRIM (CC 107 ≈ 61). Auto level (CC 119) trekt het uitgangsniveau omlaag met de TRIM mee tot dat punt, zoals je met MAIN op een echte tafel zou doen. Daarboven voegt TRIM alleen overdrive toe, geen volume. Gemeten crestfactor per kick: 8,1 dB schoon → 7,0 (+14) → 4,4 (+19) → 2,8 (+24) → ~2 dB vanaf +28 dB.
@@ -171,7 +172,7 @@ Getest (`test/ccmap.c`): elk van de 46 CC's verandert de output aantoonbaar; CC 
 - 909: de rustpitch volgt uit de componenten alleen en komt uit op **~56 Hz**. De sweep start bij ~215 Hz (accent max), het TUNE-bereik is τ 7–29 ms en DECAY loopt tot ~0,9 s (tot −40 dB).
 - Trigger: 24/24 pulsen gedetecteerd. Op de drumloop vuurden alle kicks, snares en toms, plus een deel van de ghost-hats (hangt af van de gevoeligheid).
 - Sherman-modelaliasing (gemeten op 44,1 kHz; op 48 kHz ligt de aliasing lager. 44,1 kHz tegen een 8× oversampled referentie op identieke ingang, met 16× als controle): alles wat alleen in het model zit ligt **≥ 41 dB** onder het maximum (de rest boven 15 kHz bij maximale bleed). Zonder bleed is dat ≥ 52 dB.
-- Mackie-EQ: de simulatie in C komt op ±0,4 dB tot 12 kHz overeen met een onafhankelijke frequentiedomein-analyse van hetzelfde netwerk (`test/mna.py`). Die analyse geeft: vlak ≈ 0 dB, HI ±15 dB vanaf 8 kHz (+18 dB @ 12 kHz), MID ±13 dB @ 2,5 kHz, LO ±14 dB @ 80 Hz, LO CUT −4 dB @ 80 Hz, −16,5 dB @ 50 Hz. Totale Mackie-respons vlak: ±0,7 dB tot 18 kHz.
+- Mackie-EQ: de simulatie in C komt op ±0,4 dB tot 12 kHz overeen met een onafhankelijke frequentiedomein-analyse van hetzelfde netwerk (`test/mna.py`). Die analyse geeft: vlak ≈ 0 dB, HI ±15 dB vanaf 8 kHz (+18 dB @ 12 kHz), MID ±13 dB @ 2,5 kHz, LO ±14 dB @ 80 Hz, LO CUT −4 dB @ 80 Hz, −16,5 dB @ 50 Hz. Totale Mackie-respons vlak: ±0,7 dB tot 18 kHz. De MID is sinds 2026-11-29 instelbaar zoals op de grotere VLZ PRO-tafels (MID FREQ, CC 9): het R391-netwerk staat dan in het midden en de mid is een piekfilter dat per knopstand op de eigen MID-respons van het circuit is gefit (`CAL`, ≤ 0,4 dB van 800 Hz tot 8 kHz). Op 2,5 kHz is het de mid van de 1202; MID FREQ schuift dezelfde vorm van ~100 Hz tot 8 kHz.
 - RISC-V (clang, rv32imafdc/ilp32d, -O2, geëmuleerd met Unicorn): de uitvoer komt overeen met de host-build.
 
 Firmware 1.2 draait op **48 kHz**, in blokken van 64 frames (1,33 ms per callback; bron: re-nanocore `firmware-1.2-audio.json`). `make rv` meet daarom op 48 kHz:
