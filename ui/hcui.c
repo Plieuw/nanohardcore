@@ -238,7 +238,7 @@ uint32_t hcui_signature(const HcUi *u, const Chain *c, uint32_t now)
     uint32_t h = 2166136261u;
 #define MIX(x) (h = (h ^ (uint32_t)(x)) * 16777619u)
     MIX(u->screen); MIX(u->block); MIX(u->page); MIX(u->row); MIX(u->fine); MIX(u->bypass);
-    MIX(c != 0); MIX(u->msg && now < u->msg_until); MIX((uintptr_t)u->msg); MIX(u->cpu_pm);
+    MIX(c != 0); MIX(u->msg && now < u->msg_until); MIX((uintptr_t)u->msg); MIX(u->cpu_pm); MIX(u->power_pm / 25u);
     if (c) {
         MIX(c->trig_count != u->trig_seen || now < u->trig_flash_until);
         for (int i = 0; i < NP; i++) MIX(hcui_param_get(c, i));
@@ -250,6 +250,7 @@ uint32_t hcui_signature(const HcUi *u, const Chain *c, uint32_t now)
 
 /* ---- drawing ---- */
 static const VecColor DIM = { 74, 77, 82 }, TXT = { 232, 230, 225 }, MUTED = { 155, 152, 143 };
+static const VecColor WARN = { 255, 96, 48 };
 static const VecColor RED = { 255, 70, 60 };
 
 static void rect(VecFb *fb, float x, float y, float w, float h, VecColor c, float I)
@@ -390,6 +391,27 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         rect(fb, mx - 10.f, my - 8.f, mw + 20.f, mh + 16.f, TXT, .9f);
         vec_text(fb, mx, my, mh, 0.f, u->msg, TXT, 1.f, 0);
         anim = 1;
+    }
+    if (u->power_pm) {
+        /* power-off hold timer, like the original: fills from 0.2 s to 1.5 s of holding */
+        float bw = W - 80.f, bx = 40.f, by = H * .5f - 34.f, bh = 68.f;
+        vec_clear_rect(fb, (int)bx - 4, (int)by - 4, (int)bw + 8, (int)bh + 8);
+        rect(fb, bx, by, bw, bh, WARN, 1.f);
+        const char *t = u->power_pm >= 1000u ? "UIT" : "UITZETTEN";
+        float th = 14.f, tw = vec_text_width(t, th);
+        vec_text(fb, (W - tw) * .5f, by + 10.f, th, 0.f, t, WARN, 1.f, 0);
+        enum { SEG = 20 };
+        float sx = bx + 12.f, sw = (bw - 24.f) / SEG, sy = by + 40.f;
+        int lit = (int)((u->power_pm * SEG + 999u) / 1000u);
+        for (int k = 0; k < SEG; k++) {
+            float x0 = sx + sw * (float)k + 1.5f, x1 = sx + sw * (float)(k + 1) - 1.5f;
+            if (k < lit) { vec_line(fb, x0, sy, x1, sy, WARN, 1.f); vec_line(fb, x0, sy + 6.f, x1, sy + 6.f, WARN, 1.f); }
+            else vec_line(fb, x0, sy + 3.f, x1, sy + 3.f, DIM, .6f);
+        }
+        if (u->power_pm < 1000u) {
+            const char *h = "LOSLATEN = BLIJFT AAN";
+            float hh = 7.f; vec_text(fb, (W - vec_text_width(h, hh)) * .5f, by + 54.f, hh, 0.f, h, MUTED, .8f, 0);
+        }
     }
     u->dirty = 0;
     return anim;

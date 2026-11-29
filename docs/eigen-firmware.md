@@ -265,8 +265,11 @@ helemaal werd overgeslagen.
 
 `nc_hc_enc_dispatch` doet na de overname precies die doorgave (zelfde functies, zelfde
 variabele) en verder niets: de rest van de knoppen leest onze UI zelf. De uitschakeling
-zelf blijft dus helemaal native; ons scherm toont "UITZETTEN". `emulate.py` §7: druktijden
-0, 0, 400, 1600, 0, 0 geven precies 400, 1600, 0 door en de native dispatcher draait niet.
+zelf blijft dus helemaal native. Ons scherm toont de afteltimer zoals het origineel
+(schaal van `0x4001b026`: onder 200 ms niets, daarna vult hij tot 1500 ms; daar gaat de
+pedal uit). Loslaten = blijft aan. Voorbeeld: `docs/img/ui-uitzetten.png`. `emulate.py` §7: druktijden
+0, 0, 400, 1600, 0, 0 geven precies 400, 1600, 0 door en de native dispatcher draait niet;
+de afteltimer is 0 / 461 / 1000 / 0 promille bij 150 / 800 / 1600 / 0 ms.
 
 **UI** (`ui/hcui.c`, alles vector):
 - Home: de vier blokken met een vectoricoon en hun hoofdwaarde, plus een macrobalk

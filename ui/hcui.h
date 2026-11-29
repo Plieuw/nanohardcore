@@ -28,6 +28,8 @@ typedef struct {
     uint8_t def[64];             /* value of every parameter at start-up (B hold = back) */
     uint32_t dirty;              /* != 0: screen must be redrawn */
     uint16_t cpu_pm;             /* audio load in per mille, set by the firmware (0 = hide) */
+    uint16_t power_pm;           /* power key hold progress in per mille, set by the firmware
+                                    (0 = hide, 1000 = the pedal switches off) */
 } HcUi;
 
 typedef struct {

@@ -160,7 +160,6 @@ enum { WAIT = 0, ON = 1, FAULT = 2 };
 static struct {
     uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown;
     char msg[32], spl_msg[28];
-    const char *pwr_msg;
     void *handle;
     uint8_t *disp;                      /* het native LVGL-display (stilgelegd) */
     FbInfo info;
@@ -171,8 +170,9 @@ static struct {
 volatile uint32_t nc_hc_screen[13];
 /* native LVGL na de overname: lv_timer_handler-aanroepen, onderschepte native flushes */
 volatile uint32_t nc_hc_lvgl[2];
-/* aan/uit-knop na de overname: laatste druktijd (ms), aantal doorgegeven waarden */
-volatile uint32_t nc_hc_pwr[2];
+/* aan/uit-knop na de overname: laatste druktijd (ms), aantal doorgegeven waarden,
+ * getoonde afteltimer (promille) */
+volatile uint32_t nc_hc_pwr[3];
 
 typedef uint64_t (*TicksFn)(void);
 typedef uint32_t (*U32Fn)(void);
@@ -306,7 +306,7 @@ uint32_t nc_hc_ui_tick(void)
         uint32_t why = (uint32_t)takeover();
         if (!why) why = (uint32_t)quiet_native_display();
         if (why) return fault(why);
-        S.state = ON; nc_hc_screen[0] = ON; S.boot_t0 = now; S.back = 1; S.pwr_msg = "UITZETTEN";
+        S.state = ON; nc_hc_screen[0] = ON; S.boot_t0 = now; S.back = 1;
         hcui_init(&S.ui);
     }
     /* native LVGL-timers blijven lopen (alleen de weergave ligt stil) */
@@ -329,8 +329,12 @@ uint32_t nc_hc_ui_tick(void)
         e = put_u(e, (nc_hc_load[2] + 5u) / 10u); *e++ = '%'; *e = 0;
         S.ui.msg = S.msg; S.ui.msg_until = 0xffffffffu; S.ui.dirty = 1;
     }
-    if (nc_hc_pwr[0] > 1500u && S.ui.msg != S.pwr_msg) {     /* de native uitschakeling loopt */
-        S.ui.msg = S.pwr_msg; S.ui.msg_until = 0xffffffffu; S.ui.dirty = 1;
+    {   /* afteltimer van de aan/uit-knop, met dezelfde schaal als de Livtra-UI (0x4001b026):
+         * < 200 ms niets, daarna 0..1000 tot 1500 ms; daar zet de native code de pedal uit */
+        uint32_t ms = nc_hc_pwr[0];
+        S.ui.power_pm = (uint16_t)(ms < 200u ? 0u : ms > 1499u ? 1000u : (ms - 200u) * 1000u / 1300u);
+        if (ms >= 200u && !S.ui.power_pm) S.ui.power_pm = 1;
+        nc_hc_pwr[2] = S.ui.power_pm;
     }
     if (now - S.cpu_t >= 500u) {                        /* CPU-meter: 2x per seconde, in stappen van 5% */
         S.cpu_t = now;
