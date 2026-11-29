@@ -4,6 +4,17 @@
 #include <stdint.h>
 
 #define CHAIN_GRACE_S 3.0f
+/* --- presets (docs/eigen-firmware.md, fase C) ---
+ * A preset is the last value of every channel-message CC (0..119). Loading one replays
+ * chain_midi, so it reproduces exactly what the CCs did, including the bipolar and switch
+ * mappings. 0xff means "never set": such a parameter keeps whatever it has now. */
+#define CHAIN_CC_N 120
+#define CHAIN_PRESET_VERSION 1
+#define CHAIN_PRESET_BYTES (2 + CHAIN_CC_N)
+/* Recall over MIDI: program change 1..CHAIN_PRESET_SLOTS on channel 16 (0-based 15)
+ * selects one of our slots. Every other channel keeps the firmware's own preset change. */
+#define CHAIN_PRESET_SLOTS 8
+#define CHAIN_PRESET_CHANNEL 15
 #include "bd909.h"
 #include "sherman.h"
 #include "mackie.h"
@@ -35,6 +46,7 @@ typedef struct {
     float peak;
     int   dirty;
     uint32_t trig_count;
+    uint8_t cc[CHAIN_CC_N];   /* last CC value per controller, 0xff = never set */
 } Chain;
 
 void chain_init(Chain *c, float fs);
@@ -53,6 +65,15 @@ extern const float CHAIN_DEV_DEFAULTS[CHAIN_DEV_CONTROLS];
 void chain_device_controls(Chain *c, const float *p);   /* p: 11 values 0..1 */
 /* one bank control; leaves everything else (e.g. values set over MIDI) alone */
 void chain_device_set(Chain *c, int index, float value);
+
+/* preset snapshot: writes CHAIN_PRESET_BYTES (version, count, the CC values) and returns
+ * that count; 0 when there is nowhere to write. */
+int chain_preset_save(const Chain *c, uint8_t *out);
+/* applies a snapshot; 0 = ok, -1 = wrong length, version or count (the chain is then
+ * left untouched, so an empty or damaged slot is harmless) */
+int chain_preset_load(Chain *c, const uint8_t *in, uint32_t n);
+/* slot for a program change (1..CHAIN_PRESET_SLOTS on CHAIN_PRESET_CHANNEL), -1 = not ours */
+int chain_preset_slot_for_pc(uint8_t channel, uint8_t program);
 
 /* NanoCore delegated-effect ABI (re-nanocore docs/custom-fx-patch-site.txt) */
 void nc_entry(void *state, const float *in_l, const float *in_r, float *out_l, float *out_r,

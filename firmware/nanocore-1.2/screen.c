@@ -99,6 +99,8 @@ typedef void *(*FindFn)(const char *);
 typedef int (*ReadFn)(void *, uint32_t, void *, uint32_t);
 typedef void (*SendFn)(int, int, const void *, uint32_t);
 extern volatile uint32_t nc_hc_spl_req, nc_hc_spl_which;
+/* fase C: presets (adapter.c) */
+extern volatile uint32_t nc_hc_preset_done, nc_hc_preset_slot_now, nc_hc_preset_state;
 /* toestand, offset, totaal, blokken, crc32 van alles, aanvragen afgehandeld */
 volatile uint32_t nc_hc_spl[6];
 static uint8_t spl_buf[16 + SPL_CHUNK];
@@ -158,8 +160,8 @@ typedef struct {                        /* Luban-Lite aicfb_screeninfo (zoals 0x
 
 enum { WAIT = 0, ON = 1, FAULT = 2 };
 static struct {
-    uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown;
-    char msg[32], spl_msg[28];
+    uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown, preset_shown;
+    char msg[32], spl_msg[28], preset_msg[28];
     void *handle;
     uint8_t *disp;                      /* het native LVGL-display (stilgelegd) */
     FbInfo info;
@@ -352,6 +354,17 @@ uint32_t nc_hc_ui_tick(void)
     } else if (nc_hc_spl[0] >= 2 && S.spl_shown != nc_hc_spl[5]) {
         S.spl_shown = nc_hc_spl[5];
         S.ui.msg = nc_hc_spl[0] == 2 ? "LEZEN KLAAR" : "LEZEN FOUT"; S.ui.msg_until = now + 4000u;
+    }
+    /* fase C: preset bewaard of geladen, of een leeg slot */
+    if (S.preset_shown != nc_hc_preset_done) {
+        S.preset_shown = nc_hc_preset_done;
+        char *e = S.preset_msg;
+        const char *w = nc_hc_preset_state == 3u ? "PRESET LEEG" :
+                        nc_hc_preset_state == 1u ? "PRESET BEWAARD" : "PRESET GELADEN";
+        while (*w) *e++ = *w++;
+        if (nc_hc_preset_state != 3u) { *e++ = ' '; e = put_u(e, nc_hc_preset_slot_now); }
+        *e = 0;
+        S.ui.msg = S.preset_msg; S.ui.msg_until = now + 2000u;
     }
     uint32_t since = now - S.last_draw;
     if (now - S.boot_t0 < VEC_BOOT_MS) {

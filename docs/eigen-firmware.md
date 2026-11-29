@@ -386,7 +386,7 @@ Daarna blijft het beeld staan met langzame sterren. Gemaakt in de geest van de A
 - MIDI: de eigen indeling bestaat al. Programmawissel kan eigen presets laden.
 - ToneCommand-protocol (NC70/71) niet nodig. **Behalve de updater-SysEx**: die blijft
   native, of wordt door onze code nagedaan (regel 1).
-- Eigen presets: **opslag uitgezocht, nog niet gebouwd** (zie hieronder).
+- Eigen presets: **laden gebouwd** (PC 1…8 op kanaal 16, zie hieronder), **opslaan nog niet**: dat wacht op de native presetindeling uit een echte dump.
 
 **Bevindingen presets-opslag (stock 1.2, 2026-11-28):**
 
@@ -424,6 +424,31 @@ beschadigen. Veilige opties:
    een preset en de opslaan- en laadfunctie.
 2. **Eerst zonder flash**: presets in RAM (weg bij uitzetten), en via MIDI te dumpen en
    terug te zetten. Geen risico voor de flash.
+
+**Gebouwd (2026-11-29, optie 2; nog niet op de pedal):**
+- `dsp/chain.c` houdt per CC de laatst gezette waarde bij (`Chain.cc`, `0xff` = nooit
+  gezet) met `chain_preset_save`/`chain_preset_load`. Laden speelt `chain_midi` opnieuw af,
+  dus bipolaire knoppen en schakelaars komen exact terug; `0xff` laat een knop staan.
+  `test/preset.c` bewijst het: dezelfde stand geeft na laden bit voor bit dezelfde output,
+  een kort/verkeerd/leeg slot wordt geweigerd en laat de keten ongemoeid.
+- `adapter.c`: bank van 8 slots in de `State` (RAM, dus in de 64 KB-ring). Recall met
+  **programmawissel 1…8 op kanaal 16** (`chain_preset_slot_for_pc`); alle andere kanalen
+  geven het bericht terug aan de originele firmware, dus daar wisselt het Livtra-preset
+  gewoon. De audiotaak voert het uit tussen twee blokken, net als de MIDI-wachtrij, zodat de
+  DSP-toestand nooit midden in een sample wisselt.
+  **De overname staat achter `NC_PRESET_PC_TAKEOVER` en is standaard uit**: een bank die na
+  uitzetten leeg is, mag het gedocumenteerde MIDI-gedrag niet veranderen. De vlag gaat pas
+  aan samen met opslaan naar de flash.
+- `screen.c` meldt op het scherm `PRESET GELADEN n` of `PRESET LEEG`.
+- **Opslaan (persistent) is nog niet gebouwd, en dat is een bewuste stop.** De enige veilige
+  plek is een Livtra-presetplek via de native schrijver `0x4003785a` (journaal, CRC en
+  wisserbeheer doen dan mee, en het preset blijft in de Livtra-editor geldig), maar de
+  parameterindeling per effectslot is niet bekend. Blind in de `presets`-partitie schrijven
+  kan de presets van de gebruiker beschadigen.
+  Wat nodig is: één `P R E`-dump van de pedal (`install/spl.html`, alleen lezen) om te zien
+  welke plekken vrij zijn en hoe een effectslot zijn parameters bewaart. Daarna: de
+  HARDCORE-waarden in een eigen presetplek zetten en de native opslagroute gebruiken. Ook
+  een presetkiezer met de knoppen op de pedal (A+B lang) wacht daarop.
 
 ## Fase D (alleen na bewijs)
 
@@ -471,9 +496,13 @@ scherm en zijn vrijwel onbereikbaar. Zonder die route betekent één fout een br
 - Emulatie (§8): de echte native verzender verpakt; de echte `spl.js` zet het in node
   weer in elkaar tot exact de bron. Een startsein via BLE start niets.
 
-**Veilige volgende stap voor D (D1, oorspronkelijk plan):** een alleen-lezende SPL-uitleesfunctie in de
-HARDCORE-firmware. Op een eigen SysEx leest hij de partitie `spl` en stuurt die in
-SysEx-blokken met controlesom terug over USB-MIDI. Een pagina zoals de installer slaat het
-op. Er wordt niets geschreven. Met die dump is te analyseren of er een herstelroute
-zonder app bestaat. Pas met dat bewijs gaat D verder.
+**Veilige volgende stap voor D was D1 (alleen-lezende SPL-uitleesfunctie): die is gebouwd**
+(zie hierboven, v0.1-beta4/beta5).
+
+**Stand (2026-11-29): D2 is geblokkeerd, niet gebouwd.** Zonder de SPL-dump van de pedal is
+er geen bewijs dat de bootloader de updater ook opent als de app niet start. Een eigen OS
+bouwen zonder dat bewijs is één fout van een brick, en dat is precies wat harde regel 1
+verbiedt. Wat de eigenaar moet aanleveren: `install/spl.html` op de pedal draaien (USB) en
+`nanocore-spl.bin` bewaren. Met die dump loopt de analyse verder: startup-pad, toets of
+BROM-USB-modus, en of de FIT-controle een terugval kent. Pas daarna kan D2 beginnen.
 
