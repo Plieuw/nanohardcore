@@ -6,9 +6,13 @@
  * from ringing drum samples. MIDI note-on also triggers (velocity = accent).
  * The dry input can optionally be mixed into the Sherman ("thru").
  *
- * MIDI CC map (channel ignored; CC 120-127 are channel-mode messages and are not used):
- *   909    : 20 TUNE 21 DECAY 22 ATTACK 23 LEVEL 14 ACCENT 15 accent source (0-63 hit, 64+ fixed)
- *            16 pitch trim +-12 st (64 stock) 17 sweep depth (64 stock)     note-on = trigger
+ * MIDI CC map (channel ignored unless noted; CC 120-127 are channel-mode messages):
+ *   909 BD : 20 TUNE 21 DECAY 22 ATTACK 23 LEVEL 14 ACCENT 15 accent source (0-63 hit, 64+ fixed)
+ *            16 pitch trim +-12 st (64 stock) 17 sweep depth (64 stock)
+ *   Metal  : ch10 notes 35/36 BD, 38/40 SD, 42 CH, 46 OH, 49 crash, 51 ride, 56 cowbell
+ *            HH 60 TUNE 61 DECAY 62 TONE 63 LEVEL
+ *            CYM 64 TUNE 65 DECAY 66 TONE 67 LEVEL
+ *            CB  68 TUNE 69 DECAY 70 TONE (71 reserved)  note-on = trigger
  *   Sherman: 24 INPUT 25 FREQ1 26 RESO1 27 L-B-H 1 28 CORR 1
  *            29 FREQ2 30 RESO2 31 L-B-H 2 85 CORR 2 86 HARMONICS (0 free, 1..11)
  *            87 PAR<>SER 88 ADSR->f1 89 ADSR->f2 (bipolar, 64 = 0) 90 clock bleed
@@ -46,6 +50,15 @@ void chain_init(Chain *c, float fs)
     for (unsigned i = 0; i < sizeof(*c); i++) p[i] = 0;
     c->fs = fs;
     bd909_init(&c->bd, fs);
+    sd909_init(&c->sd, &c->metal, fs);
+    c->nrpn_msb = c->nrpn_lsb = -1;
+    metal_init(&c->metal, fs);
+    hh909_init(&c->hh, &c->metal, fs);
+    cym909_init(&c->cym, &c->metal, fs);
+    cb909_init(&c->cb, &c->metal, fs);
+    tom909_init(&c->tom, &c->metal, fs);
+    clap909_init(&c->clap, &c->metal, fs);
+    rs909_init(&c->rs, fs);
     sherman_init(&c->sh, fs);
     mackie_init(&c->mk, fs);
     c->sh.k_in = 0.333f;
@@ -100,12 +113,27 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
         if (seq_realtime(&c->seq, st, &h, &a)) seq_play(c, h, a, 0);
         return;
     }
-    if (type == 0x90 && d2 > 0 && (st & 0x0F) == SEQ_MIDI_CH) {   /* channel 10: drum map */
-        if (d1 == SEQ_GM_NOTE[0] || d1 == 35) { bd_hit(c, (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt); c->notes++; c->trig_count++; }
-        return;                                    /* other voices: with the 909 kit */
-    }
-    if (type == 0x90 && d2 > 0) {                  /* note-on: trigger + gate */
-        bd_hit(c, (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt);
+    if (type == 0x90 && d2 > 0) {                  /* note-on */
+        float acc = (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt;
+        uint8_t ch = st & 0x0F;
+        if (ch == 9 || ch == SEQ_MIDI_CH) {       /* channel 10 drum map */
+            uint8_t n = d1;
+            if (n == 35 || n == 36) bd_hit(c, acc);
+            else if (n == 38 || n == 40) { sd909_trigger(&c->sd, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 41 || n == 43) { tom909_trigger(&c->tom, 0, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 45 || n == 47) { tom909_trigger(&c->tom, 1, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 48 || n == 50) { tom909_trigger(&c->tom, 2, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 42 || n == 44) { hh909_trigger_closed(&c->hh, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 46) { hh909_trigger_open(&c->hh, acc);   sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 49) { cym909_trigger_crash(&c->cym, acc);sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 51) { cym909_trigger_ride(&c->cym, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 56) { cb909_trigger(&c->cb, acc);        sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 39) { clap909_trigger(&c->clap, acc);    sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else if (n == 37) { rs909_trigger(&c->rs, acc);      sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            else bd_hit(c, acc);
+        } else {
+            bd_hit(c, acc);
+        }
         c->notes++; c->trig_count++;
         return;
     }
@@ -139,6 +167,39 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     switch (d1) {
     case 20: b->k_tune = v; break;     case 21: b->k_decay = v; break;
     case 22: b->k_attack = v; break;   case 23: b->k_level = v; break;
+    /* metal voices (HH / CYM / CB) – same 0..1 style as BD */
+    case 32: c->sd.k_tune = v;   sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); break;
+    case 33: c->sd.k_tone = v;   sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); break;
+    case 34: c->sd.k_snappy = v; sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); break;
+    case 35: c->sd.k_level = v;  sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); break;
+    case 60: c->hh.tune = v;  hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, c->hh.level); break;
+    case 61: c->hh.decay = v; hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, c->hh.level); break;
+    case 62: c->hh.tone = v;  hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, c->hh.level); break;
+    case 63: c->hh.level = v; hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, c->hh.level); break;
+    case 64: c->cym.tune = v;  cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, c->cym.level); break;
+    case 65: c->cym.decay = v; cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, c->cym.level); break;
+    case 66: c->cym.tone = v;  cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, c->cym.level); break;
+    case 67: c->cym.level = v; cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, c->cym.level); break;
+    case 68: c->cb.tune = v;  cb909_set(&c->cb, c->cb.tune, c->cb.decay, c->cb.tone, c->cb.level); break;
+    case 69: c->cb.decay = v; cb909_set(&c->cb, c->cb.tune, c->cb.decay, c->cb.tone, c->cb.level); break;
+    case 70: c->cb.tone = v;  cb909_set(&c->cb, c->cb.tune, c->cb.decay, c->cb.tone, c->cb.level); break;
+    case 52: tom909_set(&c->tom, 0, v, c->tom.decay[0], c->tom.level[0]); break;
+    case 53: tom909_set(&c->tom, 0, c->tom.tune[0], v, c->tom.level[0]); break;
+    case 54: tom909_set(&c->tom, 0, c->tom.tune[0], c->tom.decay[0], v); break;
+    case 55: tom909_set(&c->tom, 1, v, c->tom.decay[1], c->tom.level[1]); break;
+    case 56: tom909_set(&c->tom, 1, c->tom.tune[1], v, c->tom.level[1]); break;
+    case 57: tom909_set(&c->tom, 1, c->tom.tune[1], c->tom.decay[1], v); break;
+    case 58: tom909_set(&c->tom, 2, v, c->tom.decay[2], c->tom.level[2]); break;
+    case 59: tom909_set(&c->tom, 2, c->tom.tune[2], v, c->tom.level[2]); break;
+    case 43: tom909_set(&c->tom, 2, c->tom.tune[2], c->tom.decay[2], v); break;  /* high level (was 71; 71 = XG Harmonic Content) */
+    case 48: c->clap.tone = v;    clap909_set(&c->clap, c->clap.tone, c->clap.decay, c->clap.density, c->clap.level); break;
+    case 49: c->clap.decay = v;   clap909_set(&c->clap, c->clap.tone, c->clap.decay, c->clap.density, c->clap.level); break;
+    case 50: c->clap.density = v; clap909_set(&c->clap, c->clap.tone, c->clap.decay, c->clap.density, c->clap.level); break;
+    case 51: c->clap.level = v;   clap909_set(&c->clap, c->clap.tone, c->clap.decay, c->clap.density, c->clap.level); break;
+    case 44: c->rs.tune = v;  rs909_set(&c->rs, c->rs.tune, c->rs.tone, c->rs.decay, c->rs.level); break;
+    case 45: c->rs.tone = v;  rs909_set(&c->rs, c->rs.tune, c->rs.tone, c->rs.decay, c->rs.level); break;
+    case 46: c->rs.decay = v; rs909_set(&c->rs, c->rs.tune, c->rs.tone, c->rs.decay, c->rs.level); break;
+    case 47: c->rs.level = v; rs909_set(&c->rs, c->rs.tune, c->rs.tone, c->rs.decay, c->rs.level); break;
     case 24: s->k_in = v; break;       case 25: s->k_f1 = v; break;
     case 26: s->k_r1 = v; break;       case 27: s->f[0].morph = v; break;
     case 28: s->f[0].corr = ccpm(d2); break;
@@ -160,6 +221,76 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 116: c->k_thru = v; break;    case 117: c->k_out = v; break;
     case 118: c->k_line = v; break;
     case 119: c->autolvl = d2 >= 64; break;
+    
+    /* --- Yamaha XG channel CCs (GM2 sound controllers) --- */
+    case 71: { /* Harmonic Content -> tone/snappy edge */
+        float t = v;
+        c->hh.tone = t; hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, c->hh.level);
+        c->cym.tone = t; cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, c->cym.level);
+        c->sd.k_snappy = t; sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level);
+    } break;
+    case 72: { /* Release -> longer open/crash decays */
+        float d = v;
+        c->hh.decay = d; hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, c->hh.level);
+        c->cym.decay = d; cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, c->cym.level);
+    } break;
+    case 73: { /* Attack -> BD attack */
+        c->bd.k_attack = v;
+    } break;
+    case 74: { /* Brightness -> tune/brightness */
+        float t = v;
+        c->hh.tune = t; hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, c->hh.level);
+        c->cym.tune = t; cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, c->cym.level);
+        c->sd.k_tone = t; sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level);
+    } break;
+    case 75: { /* Decay Time */
+        float d = v;
+        c->bd.k_decay = d;
+        c->sd.k_tone = d; /* tone acts as noise decay on SD */
+        sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level);
+        for (int i = 0; i < 3; i++) tom909_set(&c->tom, i, c->tom.tune[i], d, c->tom.level[i]);
+    } break;
+    /* XG NRPN select + data entry */
+    case 99: c->nrpn_msb = d2; break;
+    case 98: c->nrpn_lsb = d2; break;
+    case 6: { /* Data Entry MSB -> apply NRPN if drum param */
+        int msb = c->nrpn_msb, note = c->nrpn_lsb;
+        float x = v; /* 0..1; XG often bipolar around 0.5 */
+        if (msb < 0 || note < 0) break;
+        /* 0x14..0x1A drum params */
+        if (msb == 0x18) { /* pitch coarse -> tune */
+            if (note == 35 || note == 36) c->bd.k_tune = x;
+            else if (note == 38 || note == 40) { c->sd.k_tune = x; sd909_set(&c->sd, x, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); }
+            else if (note == 41 || note == 43) tom909_set(&c->tom, 0, x, c->tom.decay[0], c->tom.level[0]);
+            else if (note == 45 || note == 47) tom909_set(&c->tom, 1, x, c->tom.decay[1], c->tom.level[1]);
+            else if (note == 48 || note == 50) tom909_set(&c->tom, 2, x, c->tom.decay[2], c->tom.level[2]);
+            else if (note == 42 || note == 44 || note == 46) { c->hh.tune = x; hh909_set(&c->hh, x, c->hh.decay, c->hh.tone, c->hh.level); }
+            else if (note == 49 || note == 51) { c->cym.tune = x; cym909_set(&c->cym, x, c->cym.decay, c->cym.tone, c->cym.level); }
+            else if (note == 56) { c->cb.tune = x; cb909_set(&c->cb, x, c->cb.decay, c->cb.tone, c->cb.level); }
+            else if (note == 37) { c->rs.tune = x; rs909_set(&c->rs, x, c->rs.tone, c->rs.decay, c->rs.level); }
+        } else if (msb == 0x17) { /* EG decay */
+            if (note == 35 || note == 36) c->bd.k_decay = x;
+            else if (note == 38 || note == 40) { c->sd.k_tone = x; sd909_set(&c->sd, c->sd.k_tune, x, c->sd.k_snappy, c->sd.k_level); }
+            else if (note == 41 || note == 43) tom909_set(&c->tom, 0, c->tom.tune[0], x, c->tom.level[0]);
+            else if (note == 45 || note == 47) tom909_set(&c->tom, 1, c->tom.tune[1], x, c->tom.level[1]);
+            else if (note == 48 || note == 50) tom909_set(&c->tom, 2, c->tom.tune[2], x, c->tom.level[2]);
+            else if (note == 42 || note == 44 || note == 46) { c->hh.decay = x; hh909_set(&c->hh, c->hh.tune, x, c->hh.tone, c->hh.level); }
+            else if (note == 49 || note == 51) { c->cym.decay = x; cym909_set(&c->cym, c->cym.tune, x, c->cym.tone, c->cym.level); }
+        } else if (msb == 0x1A) { /* level */
+            if (note == 35 || note == 36) c->bd.k_level = x;
+            else if (note == 38 || note == 40) { c->sd.k_level = x; sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, x); }
+            else if (note == 42 || note == 44 || note == 46) { c->hh.level = x; hh909_set(&c->hh, c->hh.tune, c->hh.decay, c->hh.tone, x); }
+            else if (note == 49 || note == 51) { c->cym.level = x; cym909_set(&c->cym, c->cym.tune, c->cym.decay, c->cym.tone, x); }
+        } else if (msb == 0x14) { /* LPF cutoff -> tone */
+            if (note == 38 || note == 40) { c->sd.k_tone = x; sd909_set(&c->sd, c->sd.k_tune, x, c->sd.k_snappy, c->sd.k_level); }
+            else if (note == 42 || note == 44 || note == 46) { c->hh.tone = x; hh909_set(&c->hh, c->hh.tune, c->hh.decay, x, c->hh.level); }
+            else if (note == 49 || note == 51) { c->cym.tone = x; cym909_set(&c->cym, c->cym.tune, c->cym.decay, x, c->cym.level); }
+        } else if (msb == 0x15) { /* resonance -> snappy */
+            if (note == 38 || note == 40) { c->sd.k_snappy = x; sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, x, c->sd.k_level); }
+            else if (note == 42 || note == 44 || note == 46) { c->hh.tone = x; hh909_set(&c->hh, c->hh.tune, c->hh.decay, x, c->hh.level); }
+        }
+    } break;
+
     case 80: s->hi_sw = d2 < 43 ? 0 : (d2 < 86 ? 1 : 2); break;
     case 81: s->limit = d2 >= 64; break;
     case 82: c->k_gmin = 0.005f + 0.5f * v; break;           /* minimum gate 5..505 ms */
@@ -363,9 +494,11 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
             if (c->gate_hold > 0) c->gate_hold--;
             else if (c->notes == 0 && c->fast < c->thr_p * 0.25f) { c->gate = 0; sherman_gate(&c->sh, 0); }
         }
-        float v = c->mode == 0 ? bd909_tick(&c->bd) + c->k_thru * x * VOLT_PER_FS
+        metal_tick(&c->metal);
+        float metal = hh909_tick(&c->hh) + cym909_tick(&c->cym) + cb909_tick(&c->cb) + tom909_tick(&c->tom) + clap909_tick(&c->clap) + rs909_tick(&c->rs);
+        float v = c->mode == 0 ? bd909_tick(&c->bd) + sd909_tick(&c->sd) + metal + c->k_thru * x * VOLT_PER_FS
                 : c->mode == 1 ? x * VOLT_PER_FS * AUDIO_IN_GAIN            /* AUDIO: 909 bypassed */
-                               : bd909_tick(&c->bd) + x * VOLT_PER_FS * AUDIO_IN_GAIN;  /* AUDIO+909 */
+                               : bd909_tick(&c->bd) + sd909_tick(&c->sd) + metal + x * VOLT_PER_FS * AUDIO_IN_GAIN;  /* AUDIO+909 */
         v = sherman_tick(&c->sh, v);
         v = mackie_tick(&c->mk, v * LINE_MAX * 2.f * c->k_line);
         float o = mx_clamp(v * OUT_SCALE * c->k_out * c->autolvl_g, -3.f, 3.f);
