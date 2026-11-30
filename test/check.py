@@ -117,6 +117,19 @@ check("device bank: CC 106 cannot lift the pedal ceiling", v["dev_fmax_after_cc1
 check("device bank: moving one knob keeps MIDI-set values", abs(v["dev_midi_tune_kept"] - 1.0) < 1e-6, f"{v['dev_midi_tune_kept']}")
 check("state fits the 65,536-byte native ring", v["state_bytes"] < 65536, f"{v['state_bytes']:.0f} bytes")
 
+# presets (fase C): a CC snapshot reproduces the sound bit for bit
+o = run([build("preset", ["test/preset.c", *DSP])])
+v = {k: int(x) for k, x in re.findall(r"^(\w+) (-?\d+)$", o, re.M)}
+check("preset: save writes a versioned CC snapshot", v["save_bytes"] == 122 and v["load_rc"] == 0,
+      f"{v['save_bytes']} bytes, load {v['load_rc']}")
+check("preset: loading a slot reproduces the sound bit for bit", v["identical"] == 1, v["identical"])
+check("preset: parameters the preset never set keep their value", v["unset_kept"] == 1, v["unset_kept"])
+check("preset: loading a slot overrides changed parameters", v["restored"] == 1, v["restored"])
+check("preset: PC 1-8 on channel 16 select the slots, nothing else is taken over", v["pc_map"] == 1, v["pc_map"])
+check("preset: short, wrong-version and empty slots are refused",
+      v["reject_short"] == v["reject_version"] == v["reject_empty"] == -1 and v["unchanged"] == 1,
+      f"{v['reject_short']}/{v['reject_version']}/{v['reject_empty']}, chain {v['unchanged']}")
+
 # vector UI (ui/vec.c): bounds, boot screen layout and build-up, font coverage, beam profile
 o = run([build("vectest", ["test/vec.c", "ui/vec.c"])])
 check("vec: no writes outside the 320x240 window", "guard 1" in o, re.search(r"guard \d", o).group(0))
@@ -149,6 +162,12 @@ check("ui: A press opens / next page, A hold = home", g["open"] == "1" and g["pa
 check("ui: B press toggles a switch (LOW CUT)", g["lowcut"] == "1", g["lowcut"])
 check("ui: A+B press = bypass, A+B hold does not toggle", g["bypass"] == "1" and g["bypass_long"] == "1", f"{g['bypass']}/{g['bypass_long']}")
 check("ui: B hold on a bipolar control = exactly 0", g["hi_zero"] == "1", g["hi_zero"])
+check("ui: A+B hold opens the preset screen, it stays open after release", g["preset_open"] == "1" and g["preset_stays"] == "1", f"{g['preset_open']}/{g['preset_stays']}")
+check("ui: preset screen: A turn picks the slot", g["preset_slot"] == "3", f"slot 1 + 2 = {g['preset_slot']}")
+check("ui: preset screen: B press saves once and closes", g["preset_save"] == "1" and g["preset_closed"] == "1", f"{g['preset_save']}/{g['preset_closed']}")
+check("ui: preset screen: A press loads once", g["preset_load"] == "1", g["preset_load"])
+check("ui: preset screen: A hold and 8 s idle close it without saving or loading", g["preset_cancel"] == "1" and g["preset_idle"] == "1", f"{g['preset_cancel']}/{g['preset_idle']}")
+check("ui: A+B short is still bypass, not presets", g["preset_short"] == "1", g["preset_short"])
 m = re.search(r"draw screens (\d+) outside (\d+)", o)
 check("ui: all screens 16/32 bit, landscape/portrait, inside the buffer", m.group(2) == "0", f"{m.group(1)} schermen")
 

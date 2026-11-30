@@ -163,6 +163,10 @@ CC 120–127 zijn in de MIDI-standaard kanaalmodusberichten (All Sound Off, Rese
 
 Getest (`test/ccmap.c`): elk van de 47 CC's verandert de output aantoonbaar; CC 120–127 doen niets.
 
+**Presets (fase C):** er zijn 8 eigen slots in RAM. **A+B lang** opent het presetscherm: A draaien = slot 1…8 (gevulde slots zijn gearceerd), **A kort = laden**, **B kort = bewaren**, A lang, A+B of 8 s niets = terug zonder iets te doen. Een preset is de hele klank: wat nooit is aangeraakt, gaat mee als de waarde die de UI toont. De statusmelding bevestigt wat er gebeurd is. Programmawissel 1…8 op kanaal 16 kan een slot terugladen, maar `NC_PRESET_PC_TAKEOVER` staat standaard **uit**; zo blijft de Livtra-programmawissel intact. De bank is vluchtig: na uitschakelen zijn de slots leeg. Flash-opslag en PC-overname blijven uit totdat de native opslagindeling veilig is vastgesteld met een echte `P R E`-dump. `test/preset.c` controleert de bit-exacte round-trip en ongeldige/leeg-slot-afhandeling.
+
+De bank staat nu nog in **RAM**, dus na uitzetten leeg. Opslaan naar de flash moet via de native presetopslag (journaal, CRC, en het preset blijft dan ook in de Livtra-editor geldig); daarvoor moet eerst de native presetindeling uit een echte `P R E`-dump bekend zijn — zie [`docs/eigen-firmware.md`](docs/eigen-firmware.md), fase C.
+
 
 **Gain staging Mackie:** de Sherman levert nominaal lijnniveau aan de Mackie (CC 118). TRIM staat standaard op 0 dB (CC 107 = 32), dus schoon. De eerste stap die clipt is U40A: de GAIN-versterker draait ~11,5 dB heet en de mixbus haalt dat later terug. Die clipt bij ~+14 dB TRIM (CC 107 ≈ 61). Auto level (CC 119) trekt het uitgangsniveau omlaag met de TRIM mee tot dat punt, zoals je met MAIN op een echte tafel zou doen. Daarboven voegt TRIM alleen overdrive toe, geen volume. Gemeten crestfactor per kick: 8,1 dB schoon → 7,0 (+14) → 4,4 (+19) → 2,8 (+24) → ~2 dB vanaf +28 dB.
 

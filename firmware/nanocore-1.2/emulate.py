@@ -234,6 +234,32 @@ res['fase_a'] = dict(blocks=fa(0), native_blocks=fa(1), own_blocks=fa(2), reason
                      own_chunk_instr_avg=sum(own_n) / len(own_n), own_chunk_instr_max=max(own_n),
                      own_load_pct_max=100 * max(own_n) / (4e6 * N / FS * ipt[0]), fault=fault(),
                      stack_native=native_depth, stack_own=stack_depth())
+import subprocess
+ALL = {}
+for line in subprocess.run(['llvm-nm', '-S', str(ROOT / 'build/fw12/device.elf')], capture_output=True, text=True).stdout.splitlines():
+    p_ = line.split()
+    if len(p_) == 4: ALL[p_[3]] = (int(p_[0], 16), int(p_[1], 16))
+# fase C: presets in de audiotaak (preset_apply): bewaren, wijzigen, laden, leeg slot.
+# Het bewaren vult wat nooit via een CC is gezet aan met de UI-waarde (hele klank).
+pv = lambda n: struct.unpack('<I', u.mem_read(SYM['nc_hc_preset_' + n], 4))[0]
+def preset(op, slot):
+    u.mem_write(SYM['nc_hc_preset_op'], struct.pack('<I', op)); u.mem_write(SYM['nc_hc_preset_slot'], struct.pack('<I', slot))
+    u.mem_write(SYM['nc_hc_preset_req'], struct.pack('<I', pv('req') + 1))
+    return chunk([0.0] * N)[2]
+chp = call(SYM['nc_hc_chain'])[0]
+par = lambda i: call(ALL['hcui_param_get'][0], (chp, i))[0]
+call(SYM['nc_hc_ui_cc'], (20, 100)); chunk([0.0] * N)                      # TUNE (param 1) = 100
+decay0 = par(2)
+n_save = preset(1, 1)
+saved = dict(done=pv('done') == pv('req'), state=pv('state'), slot=pv('slot_now'), filled=pv('filled'))
+call(SYM['nc_hc_ui_cc'], (20, 10)); call(SYM['nc_hc_ui_cc'], (21, 5)); chunk([0.0] * N)   # TUNE 10, DECAY 5
+changed = (par(1), par(2))
+n_load = preset(2, 1)
+loaded = dict(state=pv('state'), tune=par(1), decay=par(2), decay_default=decay0)
+preset(2, 4)
+res['fase_c'] = dict(saved=saved, changed=changed, loaded=loaded, empty_state=pv('state'), filled_after=pv('filled'),
+                     save_block_load_pct=round(100 * n_save / (4e6 * N / FS * ipt[0]), 1),
+                     load_block_load_pct=round(100 * n_load / (4e6 * N / FS * ipt[0]), 1), fault=fault())
 # één los zwaar blok (bv. een onderbreking door scherm of BLE) mag geen CPU LIMIT geven
 ipt[0] = INSTR_PER_US / 4.0 / 2.0
 chunk([0.3] * N)
@@ -253,11 +279,6 @@ u.mem_write(SYM['nc_octave_fault'], b'\0\0\0\0')
 
 # 7. Fase B: scherm en knoppen. nc_hc_ui_tick (in plaats van lv_timer_handler) en
 #    nc_hc_enc_dispatch; aicfb, pinnen en de native LVGL/knop-functies onderschept.
-import subprocess
-ALL = {}
-for line in subprocess.run(['llvm-nm', '-S', str(ROOT / 'build/fw12/device.elf')], capture_output=True, text=True).stdout.splitlines():
-    p_ = line.split()
-    if len(p_) == 4: ALL[p_[3]] = (int(p_[0], 16), int(p_[1], 16))
 FBMEM, HANDLE = 0x301a0000, 0x30190000
 # zoals de pedal het waarschijnlijk meldt: portret, bpp-veld 0, ioctl != 0, smem_len = 1 frame
 fbinfo = {'format': 14, 'bpp': 0, 'w': 240, 'h': 320, 'rc': 0xffffffff, 'frames': 1}
@@ -324,7 +345,7 @@ head0 = uih()
 u.mem_write(0x30117f76, struct.pack('<h', 2)); ui_at(3020 + 3760)      # enc2 = B: +2
 head1 = uih()
 pins[39] = 0; ui_at(3020 + 3780); ui_at(3020 + 3800); ui_at(3020 + 3820)
-pins[39] = 1; ui_at(3020 + 3840); ui_at(3020 + 3860)                     # A kort: blok open
+pins[39] = 1; ui_at(3020 + 3840); _, n_block = ui_at(3020 + 3860)        # A kort: blok open (knoppenpagina)
 opened = scr(8)
 call(SYM['nc_hc_enc_dispatch'])
 # native weergave stil, native timers lopen door
@@ -351,7 +372,7 @@ for k, ms in enumerate((150, 800, 1600, 0)):
 pwr_ok = pwr_ok and timer == [(0, 0), (461, 1), (1000, 1), (0, 1)]
 res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=[scr(3), scr(4), scr(5), scr(6)],
                      pans=pans[:6], boot_frame_match_pct=round(100 * same / (W_ * H_), 2),
-                     instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home,
+                     instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home, ms_block_frame=round(n_block / ipt[0] / 1000, 1),
                      ms_boot_frame=round(n_boot / INSTR_PER_US / 1000, 1), ms_home_frame=round(n_home / INSTR_PER_US / 1000, 1),
                      cc_queued_by_B=head1 - head0, a_press_opens_block=opened == 1,
                      native_enc_after_takeover=native['enc'] - gr['native_enc'],
@@ -464,6 +485,11 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['fase_a']['stack_own'] <= 1024   # interrupt-stack: native ~556 B, beta5 had 2080 B
       and res['fase_a']['grace_passthrough_max_err'] < 1e-4 and res['fase_a']['wet_peak'] > 0.05
       and res['fase_a']['amp_skipped'] >= 190 and res['fase_a']['fault'] == 0
+      and res['fase_c']['saved'] == dict(done=True, state=1, slot=2, filled=2) and res['fase_c']['changed'] == (10, 5)
+      and res['fase_c']['loaded']['state'] == 2 and res['fase_c']['loaded']['tune'] == 100
+      and res['fase_c']['loaded']['decay'] == res['fase_c']['loaded']['decay_default']
+      and res['fase_c']['empty_state'] == 3 and res['fase_c']['filled_after'] == 2 and res['fase_c']['fault'] == 0
+      and res['fase_c']['save_block_load_pct'] < 60 and res['fase_c']['load_block_load_pct'] < 60
       and res['fase_a']['fault_slow_clock'] in (1, 2) and res['fase_a']['native_after_fault']
       and res['fase_a']['single_spike_fault'] == 0 and res['fase_a']['fault_load_pm'] > 950
       and res['fase_a']['native_after_fault_passthrough']

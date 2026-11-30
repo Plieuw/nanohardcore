@@ -77,8 +77,34 @@ int main(void)
     /* bipolar reset = exact 0: MACKIE strip HI */
     u.screen = HCUI_BLOCK; u.block = HCUI_B_MACKIE; u.page = 0; u.row = 2;
     STEP(0, 9, 0, 0); for (int k = 0; k < 45; k++) STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);
-    printf("gestures slow %d fast %d press_nochange %d reset %d blk %d wrap %d open %d lowcut %d page2 %d home %d bypass %d bypass_long %d hi_zero %d\n",
-           slow, fast, press_nochange, f1_reset, blk1, blk_wrap, opened, lc, page2, home, byp, byp_after_long, C.mk.k_hi == 0.f);
+    /* presetscherm (A+B lang): A draaien = slot, B druk = bewaren, A druk = laden,
+     * A lang / A+B / 8 s niets = terug. De UI telt alleen; de firmware voert uit. */
+    uint8_t sl0 = u.preset_slot, sv0 = u.preset_save, ld0 = u.preset_load;
+    int byp0 = u.bypass, scr0 = u.screen;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 1);          /* A+B ~0.7 s */
+    int opened_p = u.pmode;
+    STEP(0, 0, 0, 0);                                       /* loslaten: scherm blijft open */
+    int stays = u.pmode && u.preset_save == sv0 && u.bypass == byp0;
+    STEP(2, 5, 0, 0);                                       /* A +2 = slot 3; B draaien doet niets */
+    int slot_pick = u.preset_slot, no_cc = 1;
+    STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);                     /* B druk = bewaren */
+    int saves = u.preset_save - sv0, closed_after_save = !u.pmode;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 1); STEP(0, 0, 0, 0);
+    STEP(0, 0, 1, 0); STEP(0, 0, 0, 0);                     /* A druk = laden */
+    int loads = u.preset_load - ld0;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 1); STEP(0, 0, 0, 0);
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 0); STEP(0, 0, 0, 0);   /* A lang = terug */
+    int cancel = !u.pmode && u.preset_save - sv0 == 1 && u.preset_load - ld0 == 1 && u.screen == scr0;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 1); STEP(0, 0, 0, 0);
+    for (int k = 0; k < 520; k++) STEP(0, 0, 0, 0);         /* 8.3 s niets: sluit vanzelf */
+    int idle = !u.pmode && u.preset_save - sv0 == 1 && u.preset_load - ld0 == 1;
+    STEP(0, 0, 1, 1); STEP(0, 0, 0, 0);                     /* korte A+B: alleen bypass */
+    int short_ok = u.bypass != byp0 && !u.pmode && u.preset_save - sv0 == 1;
+    STEP(0, 0, 1, 1); STEP(0, 0, 0, 0);                     /* en weer terug */
+    (void)sl0; (void)no_cc;
+    printf("gestures slow %d fast %d press_nochange %d reset %d blk %d wrap %d open %d lowcut %d page2 %d home %d bypass %d bypass_long %d hi_zero %d preset_open %d preset_stays %d preset_slot %d preset_save %d preset_closed %d preset_load %d preset_cancel %d preset_idle %d preset_short %d\n",
+           slow, fast, press_nochange, f1_reset, blk1, blk_wrap, opened, lc, page2, home, byp, byp_after_long, C.mk.k_hi == 0.f,
+           opened_p, stays, slot_pick, saves, closed_after_save, loads, cancel, idle, short_ok);
 
     /* 3. drawing: every screen, 16 and 32 bit, landscape and portrait, no writes outside */
     int gbad = 0, screens = 0;
@@ -93,6 +119,9 @@ int main(void)
             if (p >= (b == HCUI_B_SHERMAN ? 4 : 2)) continue;
             hcui_render(&v, &fb, &C, 10); screens++;
         }
+        v.screen = HCUI_HOME; v.page = 0; v.pmode = 1; v.preset_slot = 8; v.preset_filled = 0xa5; v.power_pm = 600;   /* overlays */
+        hcui_render(&v, &fb, &C, 10); screens++;
+        v.pmode = 0; v.power_pm = 0;
         vec_boot(&fb, 3000); screens++;
         if (!guard_ok(w, h, bpp)) gbad++;
     }

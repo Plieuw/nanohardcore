@@ -54,6 +54,7 @@ void chain_init(Chain *c, float fs)
     c->a_hp = mx_rc_coef(1.f / (2.f * MX_PI * 30.f), 1.f / fs);
     c->a_fast = mx_rc_coef(0.001f, 1.f / fs);
     c->a_slow = mx_rc_coef(0.030f, 1.f / fs);
+    for (int i = 0; i < CHAIN_CC_N; i++) c->cc[i] = 0xff;   /* nothing set over MIDI yet */
 }
 
 static float cc01(uint8_t v) { return (float)v * (1.f / 127.f); }
@@ -112,7 +113,36 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 19: c->mute = d2 >= 64; break;
     default: return;
     }
+    c->cc[d1] = d2;
     c->dirty = 1;
+}
+
+int chain_preset_save(const Chain *c, uint8_t *out)
+{
+    if (!c || !out) return 0;
+    out[0] = CHAIN_PRESET_VERSION;
+    out[1] = CHAIN_CC_N;
+    for (int i = 0; i < CHAIN_CC_N; i++) out[2 + i] = c->cc[i];
+    return CHAIN_PRESET_BYTES;
+}
+
+int chain_preset_slot_for_pc(uint8_t channel, uint8_t program)
+{
+    if (channel != CHAIN_PRESET_CHANNEL) return -1;
+    if (program < 1 || program > CHAIN_PRESET_SLOTS) return -1;
+    return program - 1;                    /* PC 1 = slot 0, like preset numbers on a pedal */
+}
+
+int chain_preset_load(Chain *c, const uint8_t *in, uint32_t n)
+{
+    if (!c || !in || n != CHAIN_PRESET_BYTES) return -1;
+    if (in[0] != CHAIN_PRESET_VERSION || in[1] != CHAIN_CC_N) return -1;
+    for (int i = 0; i < CHAIN_CC_N; i++) {
+        uint8_t v = in[2 + i];
+        if (v == 0xff) continue;              /* never set: leave this parameter alone */
+        chain_midi(c, 0xB0, (uint8_t)i, v);
+    }
+    return 0;
 }
 
 /* transient detector (power-ratio onset): returns accent 0..1 when a hit fires, else -1.
