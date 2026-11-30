@@ -53,6 +53,10 @@ typedef struct {
     int   dirty;
     uint32_t trig_count;      /* input events (drum hit, trigger, clock edge) + MIDI notes: the lamp */
     uint32_t bd_count;        /* BD hits played, from any source */
+    /* sequencer steps for MIDI out (channel 10): written by the audio task, read by the
+     * firmware's sender (its own tail); 16 deep */
+    uint8_t mo_hits[16], mo_acc[16];
+    volatile uint32_t mo_head;
     uint8_t cc[CHAIN_CC_N];   /* last CC value per controller, 0xff = never set */
     Seq   seq;                /* euclidean sequencer (seq.h); track 1 plays the BD */
 } Chain;

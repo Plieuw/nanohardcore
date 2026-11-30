@@ -49,6 +49,12 @@
 enum { SEQ_IN_AUTO = 0, SEQ_IN_PULS = 1, SEQ_IN_PULS24 = 2, SEQ_IN_AUDIO1 = 3, SEQ_IN_AUDIO4 = 4, SEQ_IN_MODES = 5 };
 enum { SEQ_KIND_AUDIO = 0, SEQ_KIND_TRIG = 1, SEQ_KIND_CLOCK = 2 };   /* what AUTO found */
 #define SEQ_CC_RESET    74       /* any value: every track back to step 1 (not stored) */
+#define SEQ_CC_MIDI_OUT 75       /* >= 64: every step goes out as a note on MIDI channel 10 */
+/* drum computer on MIDI channel 10 (General MIDI drum map), out and in */
+#define SEQ_MIDI_CH 9            /* 0-based: channel 10 */
+static const uint8_t SEQ_GM_NOTE[8] = { 36, 38, 41, 45, 48, 39, 42, 46 };   /* BD SD LT MT HT CP CH OH */
+#define SEQ_VEL_NORMAL 100
+#define SEQ_VEL_ACCENT 127
 
 typedef struct {
     uint8_t len, hits, rot, acc;     /* as set (CC values, clamped when used) */
@@ -58,7 +64,7 @@ typedef struct {
 
 typedef struct {
     SeqTrack t[SEQ_TRACKS];
-    uint8_t clk_in, clk_midi, in_bd, in_mode, puls_cnt;
+    uint8_t clk_in, clk_midi, in_bd, in_mode, puls_cnt, midi_out;
     uint8_t kind;                    /* AUTO: SEQ_KIND_* (vote over the last events) */
     int8_t  res;                     /* resolution in use: steps per event, -6 = one per 6 */
     uint8_t sub_left;                /* input clock: 16ths still to come in this beat */

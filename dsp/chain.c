@@ -22,7 +22,9 @@
  *            118 Sherman -> Mackie line level 119 auto level
  *   Seq    : 32-39 LENGTH, 40-47 HITS, 48-55 ROTATION, 56-63 ACCENTS (track 1..8),
  *            70 input = clock, 71 MIDI clock, 72 input triggers the BD (seq.h);
- *            MIDI realtime F8 clock / FA start / FB continue / FC stop
+ *            75 steps out as notes on MIDI channel 10 (GM drum map);
+ *            MIDI realtime F8 clock / FA start / FB continue / FC stop;
+ *            channel 10 note 36 (or 35) in = BD, the other drum notes come with the kit
  */
 #include "chain.h"
 #define CHAIN_IN_MAX 4.f   /* CAL: input clamp, 12 dB above full scale (1.0) */
@@ -74,10 +76,18 @@ static void bd_hit(Chain *c, float acc)
     c->bd_count++;
 }
 
-/* sequencer hits: track 1 = BD (the other voices come with the 909 kit) */
-static void seq_play(Chain *c, uint8_t hits, uint8_t acc)
+/* sequencer hits: every track goes out on MIDI channel 10 (when on); track 1 = the BD
+ * (the other voices come with the 909 kit). bd_played: the input already played the BD
+ * at this moment, so it does not sound twice (the note still goes out). */
+static void seq_play(Chain *c, uint8_t hits, uint8_t acc, int bd_played)
 {
-    if (!(hits & 1u)) return;
+    if (hits && c->seq.midi_out) {
+        uint32_t h = c->mo_head;
+        c->mo_hits[h % 16u] = hits; c->mo_acc[h % 16u] = acc;
+        __asm__ volatile("" ::: "memory");
+        c->mo_head = h + 1u;
+    }
+    if (!(hits & 1u) || bd_played) return;
     float a = (acc & 1u) ? SEQ_ACC_BASE + (1.f - SEQ_ACC_BASE) * c->k_acc_amt : SEQ_ACC_BASE;
     if (c->mode != 1) bd_hit(c, a);
 }
@@ -87,8 +97,12 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     uint8_t type = st & 0xF0;
     if (st >= 0xF8) {                              /* MIDI realtime: clock / start / stop */
         uint8_t h = 0, a = 0;
-        if (seq_realtime(&c->seq, st, &h, &a)) seq_play(c, h, a);
+        if (seq_realtime(&c->seq, st, &h, &a)) seq_play(c, h, a, 0);
         return;
+    }
+    if (type == 0x90 && d2 > 0 && (st & 0x0F) == SEQ_MIDI_CH) {   /* channel 10: drum map */
+        if (d1 == SEQ_GM_NOTE[0] || d1 == 35) { bd_hit(c, (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt); c->notes++; c->trig_count++; }
+        return;                                    /* other voices: with the 909 kit */
     }
     if (type == 0x90 && d2 > 0) {                  /* note-on: trigger + gate */
         bd_hit(c, (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt);
@@ -107,6 +121,7 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
         return;
     }
     if (d1 == SEQ_CC_RESET) { seq_reset(&c->seq); c->seq.sub_left = 0; return; }
+    if (d1 == SEQ_CC_MIDI_OUT) { c->seq.midi_out = d2 >= 64; c->cc[d1] = d2; return; }
     if (d1 >= SEQ_CC_CLK_IN && d1 <= SEQ_CC_IN_MODE) {
         uint8_t on = d2 >= 64;
         if (d1 == SEQ_CC_CLK_IN) { c->seq.clk_in = on; if (!on) c->seq.sub_left = 0; }
@@ -326,14 +341,12 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
                 else { sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
             }
             if (sq == 1) c->trig_count++;               /* one input event */
-            if (sq == 1 && c->seq.clk_in && seq_input_event(&c->seq, res, &h, &a)) {
-                if (kind == SEQ_KIND_TRIG && c->seq.in_bd) h &= (uint8_t)~1u;   /* no double BD */
-                seq_play(c, h, a);
-            }
+            if (sq == 1 && c->seq.clk_in && seq_input_event(&c->seq, res, &h, &a))
+                seq_play(c, h, a, kind == SEQ_KIND_TRIG && c->seq.in_bd);   /* no double BD */
         }
         if (c->seq.clk_in) {                            /* the 16ths between two events */
             uint8_t h, a;
-            if (seq_input_tick(&c->seq, &h, &a)) seq_play(c, h, a);
+            if (seq_input_tick(&c->seq, &h, &a)) seq_play(c, h, a, 0);
         }
         if (square_in) acc = -1.f;
         if (acc >= 0.f) {                               /* a drum sound: 909 + gate on, and/or a sequencer step */
@@ -344,10 +357,8 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
                 c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs);
             }
             uint8_t h = 0, a = 0;
-            if (c->seq.clk_in && seq_input_event(&c->seq, res, &h, &a)) {
-                if (c->seq.in_bd) h &= (uint8_t)~1u;   /* the kick already played the BD: no double hit */
-                seq_play(c, h, a);
-            }
+            if (c->seq.clk_in && seq_input_event(&c->seq, res, &h, &a))
+                seq_play(c, h, a, c->seq.in_bd);       /* the kick already played the BD: no double hit */
         } else if (c->gate) {                           /* gate falls when the input does */
             if (c->gate_hold > 0) c->gate_hold--;
             else if (c->notes == 0 && c->fast < c->thr_p * 0.25f) { c->gate = 0; sherman_gate(&c->sh, 0); }

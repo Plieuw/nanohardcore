@@ -73,6 +73,19 @@ int main(void)
     float vt[2];
     for (int k = 0; k < 2; k++) { for (int j = 0; j < 6; j++) chain_midi(&c, 0xF8, 0, 0); vt[k] = c.bd.vtrig; }
     printf("acc_vtrig %.3f normal_vtrig %.3f\n", vt[0], vt[1]);
+    { static Chain e;
+    /* MIDI out ring: every step with hits is queued for channel 10; MIDI in channel 10:
+     * note 36 = BD, other drum notes wait for the kit; other channels: any note = BD */
+    chain_init(&e, 48000);
+    chain_midi(&e, 0xFA, 0, 0); chain_midi(&e, 0xF8, 0, 0);
+    printf("mo_queued %u mo_hits %u mo_acc %u\n", e.mo_head, e.mo_hits[0], e.mo_acc[0]);
+    chain_midi(&e, 0xB0, SEQ_CC_MIDI_OUT, 0); for (int k = 0; k < 6; k++) chain_midi(&e, 0xF8, 0, 0);
+    printf("mo_off_queued %u\n", e.mo_head);
+    chain_init(&e, 48000); uint32_t b0 = e.bd_count;
+    chain_midi(&e, 0x99, 36, 100); uint32_t b1 = e.bd_count; chain_midi(&e, 0x99, 38, 100); uint32_t b2 = e.bd_count;
+    chain_midi(&e, 0x90, 60, 100); uint32_t b3 = e.bd_count;
+    printf("ch10_bd %u ch10_sd %u ch1_any %u\n", b1 - b0, b2 - b1, b3 - b2);
+    }
     /* presets keep the patterns (CC snapshot) */
     static uint8_t pr[CHAIN_PRESET_BYTES]; chain_preset_save(&c, pr);
     static Chain d; chain_init(&d, 48000); chain_preset_load(&d, pr, CHAIN_PRESET_BYTES);
