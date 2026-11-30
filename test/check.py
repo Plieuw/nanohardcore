@@ -12,7 +12,7 @@ B = os.path.join(ROOT, "build")
 os.makedirs(B, exist_ok=True)
 CC = os.environ.get("CC", "gcc")
 FLAGS = ["-O2", "-std=gnu99"]
-DSP = ["dsp/bd909.c", "dsp/sherman.c", "dsp/mackie.c", "dsp/mkcirc.c", "dsp/chain.c"]
+DSP = ["dsp/bd909.c", "dsp/sherman.c", "dsp/mackie.c", "dsp/mkcirc.c", "dsp/seq.c", "dsp/chain.c"]
 fails = []
 
 
@@ -130,6 +130,39 @@ check("preset: short, wrong-version and empty slots are refused",
       v["reject_short"] == v["reject_version"] == v["reject_empty"] == -1 and v["unchanged"] == 1,
       f"{v['reject_short']}/{v['reject_version']}/{v['reject_empty']}, chain {v['unchanged']}")
 
+# euclidean sequencer (dsp/seq.c)
+o = run([build("seqtest", ["test/seq.c", *DSP])])
+P = dict(re.findall(r"^(e\w+) ([xX.]+)$", o, re.M))
+v = dict(re.findall(r"([a-z]\w*) (\d+)(?=\s)", o))
+check("seq: euclid E(3,8) tresillo, E(5,8) cinquillo, E(4,16) four on the floor, E(7,12)",
+      P["e3_8"] == "x..x..x." and P["e5_8"] == "x.x.xx.x" and P["e4_16"] == "x...x...x...x..." and P["e7_12"] == "x.x.x.xx.x.x",
+      f"{P['e3_8']} {P['e5_8']} {P['e7_12']}")
+check("seq: rotation moves the pattern right", P["e3_8_r2"] == "x.x..x..", P["e3_8_r2"])
+check("seq: accents spread over the hits", P["e4_16_a2"] == "X...x...X...x..." and P["e8_16_a4"] == "X.x.X.x.X.x.X.x.", f"{P['e4_16_a2']} {P['e8_16_a4']}")
+check("seq: 0 hits silent, hits > length = every step", P["e0_8"] == "........" and P["e9_8"] == "xxxxxxxx", f"{P['e0_8']} {P['e9_8']}")
+check("seq: length per track = polymeter (3 against 4 meet every 12)", v["poly_both"] == "2" and v["first_again"] == "12", f"{v['poly_both']} x, again at {v['first_again']}")
+check("seq: MIDI clock 96 clocks = 16 steps = 4 BD hits; stop and switch-off halt it",
+      "midi_pulses 16 bd_hits 4" in o and "stopped_pulses 0" in o and "midi_off_pulses 0" in o, "16 / 4 / 0 / 0")
+A = {m[0]: dict(zip(("kind", "steps", "bd", "bpm", "res"), map(int, m[1:]))) for m in re.findall(r"auto_(\w+) kind (\d+) steps (\d+) bd (\d+) bpm (\d+) res (-?\d+)", o)}
+def near(a, b, tol): return abs(a - b) <= tol
+check("seq AUTO: analog clock (16ths) = clock, a step per edge, no BD, 120 BPM",
+      A["clock16"]["kind"] == 2 and A["clock16"]["bd"] == 0 and near(A["clock16"]["steps"], 16, 1) and near(A["clock16"]["bpm"], 120, 2), str(A["clock16"]))
+check("seq AUTO: DIN sync 24 ppqn = clock, a step per 6 pulses, 120 BPM",
+      A["clock24"]["kind"] == 2 and A["clock24"]["res"] == -6 and A["clock24"]["bd"] == 0 and near(A["clock24"]["steps"], 16, 1) and near(A["clock24"]["bpm"], 120, 2), str(A["clock24"]))
+check("seq AUTO: trigger on the quarters = trigger: plays the BD, 4 steps per trigger, 120 BPM",
+      A["trigger"]["kind"] == 1 and A["trigger"]["bd"] == 4 and A["trigger"]["res"] == 4 and near(A["trigger"]["steps"], 16, 3) and near(A["trigger"]["bpm"], 120, 2), str(A["trigger"]))
+check("seq AUTO: trigger on the 16ths = a step per trigger",
+      A["trigger16"]["kind"] == 1 and A["trigger16"]["res"] == 1 and near(A["trigger16"]["steps"], 16, 1), str(A["trigger16"]))
+check("seq AUTO: a 909 kick (audio) on the quarters = audio: plays the BD, 16ths in between, 120 BPM",
+      A["audio"]["kind"] == 0 and A["audio"]["bd"] == 4 and A["audio"]["res"] == 4 and near(A["audio"]["steps"], 16, 3) and near(A["audio"]["bpm"], 120, 2), str(A["audio"]))
+check("seq: manual PULS = a step per edge, PULS 24 = a step per 6, no BD from pulses",
+      "puls1_pulses 48 puls1_trigs 0" in o and "puls24_pulses 8 puls24_trigs 0" in o, " / ".join(re.findall(r"puls\d+_pulses \d+ puls\d+_trigs \d+", o)))
+check("seq: kick x4 = 16ths at a quarter of the kick period", "x4_at 6000 12000 18000" in o, re.search(r"x4_at [\d ]+", o).group(0))
+check("seq: an early kick skips unplayed 16ths (bar stays on the kick)", "early_pos 5" in o, re.search(r"early_pos \d+", o).group(0))
+check("seq: accented step louder than a normal one", float(re.search(r"acc_vtrig ([\d.]+)", o).group(1)) > float(re.search(r"normal_vtrig ([\d.]+)", o).group(1)),
+      re.search(r"acc_vtrig.*", o).group(0))
+check("seq: presets keep the patterns and clock settings", "preset_pattern 1" in o, "")
+
 # vector UI (ui/vec.c): bounds, boot screen layout and build-up, font coverage, beam profile
 o = run([build("vectest", ["test/vec.c", "ui/vec.c"])])
 check("vec: no writes outside the 320x240 window", "guard 1" in o, re.search(r"guard \d", o).group(0))
@@ -157,7 +190,12 @@ g = dict(re.findall(r"(\w+) (-?\d+)", re.search(r"gestures (.*)", o).group(1)))
 check("ui: B turn slow = 1/count, quick turn accelerates to 2 and 4", g["slow"] == "5" and g["fast"] == "32", f"5 langzaam -> {g['slow']}, 12 snel -> {g['fast']}")
 check("ui: B press on a knob changes nothing (no fine mode)", g["press_nochange"] == "1", g["press_nochange"])
 check("ui: B hold returns to the start value", g["reset"] == "1", g["reset"])
-check("ui: A turn wraps over the 3 blocks", g["blk"] == "1" and g["wrap"] == "2", f"{g['blk']} / {g['wrap']}")
+check("ui: A turn wraps over the 4 blocks", g["blk"] == "1" and g["wrap"] == "3", f"{g['blk']} / {g['wrap']}")
+q = dict(re.findall(r"(\w+) (\d+)", re.search(r"sequi .*", o).group(0)))
+check("ui: home is the sequencer; A = track (wraps 1-8)", q["home"] == "1" and q["trk"] == "1" and q["wrap"] == "7", f"{q['trk']} / {q['wrap']}")
+check("ui: sequencer: B sets LENGTE, A press -> HITS, B -1", q["len"] == "1" and q["hits"] == "1", f"{q['len']}/{q['hits']}")
+check("ui: sequencer: B press = every track to step 1", q["reset"] == "1", q["reset"])
+check("ui: A hold: sequencer <-> KLANK", q["kit"] == "1" and q["back"] == "1", f"{q['kit']}/{q['back']}")
 check("ui: A press opens / next page, A hold = home", g["open"] == "1" and g["page2"] == "1" and g["home"] == "1", f"{g['open']}{g['page2']}{g['home']}")
 check("ui: B press toggles a switch (LOW CUT)", g["lowcut"] == "1", g["lowcut"])
 check("ui: A+B press = bypass, A+B hold does not toggle", g["bypass"] == "1" and g["bypass_long"] == "1", f"{g['bypass']}/{g['bypass_long']}")

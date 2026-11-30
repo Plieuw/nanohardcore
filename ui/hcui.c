@@ -3,8 +3,9 @@
 #include "hcui.h"
 
 /* ---- parameters ---- */
-enum { K_LIN, K_PM, K_BOOL, K_HARM, K_HI3, K_ACCSRC, K_MIDF };
-enum { F_FLOAT, F_INT };
+enum { K_LIN, K_PM, K_BOOL, K_HARM, K_HI3, K_ACCSRC, K_MIDF,
+       K_SLEN, K_SHITS, K_SROT, K_SACC, K_UBOOL, K_MULT };
+enum { F_FLOAT, F_INT, F_U8 };
 
 typedef struct {
     const char *label;
@@ -14,6 +15,9 @@ typedef struct {
 
 #define FLT(lbl, cc, kind, member) { lbl, cc, kind, F_FLOAT, (uint16_t)offsetof(Chain, member) }
 #define INT(lbl, cc, kind, member) { lbl, cc, kind, F_INT, (uint16_t)offsetof(Chain, member) }
+#define U8(lbl, cc, kind, member) { lbl, cc, kind, F_U8, (uint16_t)offsetof(Chain, member) }
+#define SEQT(n) U8("LENGTE", SEQ_CC_LEN + n, K_SLEN, seq.t[n].len), U8("HITS", SEQ_CC_HITS + n, K_SHITS, seq.t[n].hits), \
+                U8("ROTATIE", SEQ_CC_ROT + n, K_SROT, seq.t[n].rot), U8("ACCENT", SEQ_CC_ACC + n, K_SACC, seq.t[n].acc)
 
 /* order = index; the pages below refer to these indices. The trigger works and has no
  * block of its own any more: only its sensitivity is on the home screen (B). Hold-off,
@@ -50,9 +54,19 @@ static const Param P[] = {
     /* 35 MACKIE OUT */
     FLT("MAIN", 113, K_LIN, mk.k_main),  FLT("OUT", 117, K_LIN, k_out),
     FLT("LINE", 118, K_LIN, k_line),     INT("AUTO LVL", 119, K_BOOL, autolvl),
+    /* 39 sequencer: per track LENGTE HITS ROTATIE ACCENT (index 39 + 4*track + param) */
+    SEQT(0), SEQT(1), SEQT(2), SEQT(3), SEQT(4), SEQT(5), SEQT(6), SEQT(7),
+    /* 71 SEQ KLOK */
+    U8("KLOK INGANG", SEQ_CC_CLK_IN, K_UBOOL, seq.clk_in), U8("INGANG", SEQ_CC_IN_MODE, K_MULT, seq.in_mode),
+    U8("KLOK MIDI", SEQ_CC_CLK_MIDI, K_UBOOL, seq.clk_midi), U8("INGANG>BD", SEQ_CC_IN_BD, K_UBOOL, seq.in_bd),
 };
 #define NP ((int)(sizeof P / sizeof P[0]))
-_Static_assert(sizeof P / sizeof P[0] <= 64, "def[] te klein");
+#define SEQ_P0 39
+_Static_assert(sizeof P / sizeof P[0] <= 96, "def[] te klein");
+static const uint8_t INMODE_CC[SEQ_IN_MODES] = { 0, 32, 64, 96, 127 };
+static const char *const INMODE_TXT[SEQ_IN_MODES] = { "AUTO", "PULS", "PULS 24", "AUDIO X1", "AUDIO X4" };
+static const char *const TRACK[SEQ_TRACKS] = { "BD", "SD", "LT", "MT", "HT", "CP", "CH", "OH" };
+#define TRACKS_SOUNDING 1            /* the 909 kit follows: for now only the BD plays */
 
 typedef struct { const char *name; uint8_t first, count; } Page;
 typedef struct { const char *name, *tag; VecColor color; uint8_t npages; Page pages[4]; } Block;
@@ -62,9 +76,11 @@ static const Block BLOCKS[HCUI_BLOCKS] = {
     { "SHERMAN", "SHRMN", { 242, 194, 48 }, 4,
       { { "F1", 9, 5 }, { "F2", 14, 6 }, { "ADSR", 20, 4 }, { "IN", 24, 4 } } },
     { "MACKIE", "MACKIE", { 57, 194, 176 }, 2, { { "STRIP", 28, 7 }, { "UIT", 35, 4 } } },
+    { "SEQ", "SEQ", { 150, 120, 255 }, 1, { { "KLOK", 71, 4 } } },
 };
-#define MACRO 0                      /* TRIG SENS: B on the home screen */
-static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28 };   /* value shown per block */
+#define MACRO 0                      /* TRIG SENS: B on the KIT screen */
+static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28, 72 };   /* value shown per block */
+#define SEQ_COLOR (BLOCKS[HCUI_B_SEQ].color)
 #define TRIG_COLOR ((VecColor){ 232, 230, 225 })
 
 int hcui_param_count(void) { return NP; }
@@ -73,6 +89,9 @@ int hcui_param_cc(int i) { return i >= 0 && i < NP ? P[i].cc : -1; }
 
 static float fget(const Chain *c, int i) { return *(const float *)((const char *)c + P[i].off); }
 static int iget(const Chain *c, int i) { return *(const int *)((const char *)c + P[i].off); }
+static int u8get(const Chain *c, int i) { return *((const uint8_t *)c + P[i].off); }
+/* the sequencer track a sequencer parameter belongs to */
+static const SeqTrack *strk(const Chain *c, int i) { return &c->seq.t[(i - SEQ_P0) / 4 % SEQ_TRACKS]; }
 static int r127(float v) { int x = (int)(v * 127.f + .5f); return x < 0 ? 0 : x > 127 ? 127 : x; }
 static int clamp127(int x) { return x < 0 ? 0 : x > 127 ? 127 : x; }
 /* HARMONICS: chain index = round(v * 11); CC for index k = smallest CC that rounds to k */
@@ -88,6 +107,12 @@ int hcui_param_get(const Chain *c, int i)
     case K_HARM:  return harm_cc(iget(c, i));
     case K_MIDF:  return r127(fget(c, i));
     case K_HI3:   { int s = iget(c, i); return s <= 0 ? 0 : s == 1 ? 64 : 127; }
+    case K_SLEN:  return seq_len(strk(c, i));
+    case K_SHITS: return seq_hits(strk(c, i));
+    case K_SROT:  return seq_rot(strk(c, i));
+    case K_SACC:  return seq_acc(strk(c, i));
+    case K_UBOOL: return u8get(c, i) ? 127 : 0;
+    case K_MULT:  return INMODE_CC[u8get(c, i) % SEQ_IN_MODES];   /* input kind */
     }
     return 0;
 }
@@ -97,7 +122,12 @@ int hcui_param_step(const Chain *c, int i, int d, int step)
     int v = hcui_param_get(c, i);
     if (!d) return v;
     switch (P[i].kind) {
-    case K_BOOL: case K_ACCSRC: return d > 0 ? 127 : 0;
+    case K_BOOL: case K_ACCSRC: case K_UBOOL: return d > 0 ? 127 : 0;
+    case K_MULT: { int s = u8get(c, i) + (d > 0 ? 1 : -1); return INMODE_CC[s < 0 ? 0 : s >= SEQ_IN_MODES ? SEQ_IN_MODES - 1 : s]; }
+    case K_SLEN:  { int n = v + d; return n < 1 ? 1 : n > SEQ_MAXLEN ? SEQ_MAXLEN : n; }
+    case K_SHITS: { int n = v + d, m = seq_len(strk(c, i)); return n < 0 ? 0 : n > m ? m : n; }
+    case K_SROT:  { int m = seq_len(strk(c, i)), n = ((v + d) % m + m) % m; return n; }   /* rotation wraps */
+    case K_SACC:  { int n = v + d, m = seq_hits(strk(c, i)); return n < 0 ? 0 : n > m ? m : n; }
     case K_HI3: { int s = (v < 43 ? 0 : v < 86 ? 1 : 2) + (d > 0 ? 1 : -1); s = s < 0 ? 0 : s > 2 ? 2 : s; return s == 0 ? 0 : s == 1 ? 64 : 127; }
     case K_HARM: { int k = iget(c, i) + (d > 0 ? 1 : -1); k = k < 0 ? 0 : k > 11 ? 11 : k; return harm_cc(k); }
     default: return clamp127(v + d * (step < 1 ? 1 : step));
@@ -107,7 +137,7 @@ int hcui_param_step(const Chain *c, int i, int d, int step)
 static int is_switch(int i)
 {
     int k = P[i].kind;
-    return k == K_BOOL || k == K_ACCSRC || k == K_HI3;
+    return k == K_BOOL || k == K_ACCSRC || k == K_HI3 || k == K_UBOOL || k == K_MULT;
 }
 
 /* ---- text helpers (no libc) ---- */
@@ -142,6 +172,9 @@ void hcui_param_text(const Chain *c, int i, char *o)
         else put_int(o, (hz + 5) / 10 * 10);
         return; }
     case K_HI3:   put_str(o, v < 43 ? "CUT" : v < 86 ? "FLAT" : "BOOST"); return;
+    case K_SLEN: case K_SHITS: case K_SROT: case K_SACC: put_int(o, v); return;
+    case K_UBOOL: put_str(o, v ? "AAN" : "UIT"); return;
+    case K_MULT:  put_str(o, INMODE_TXT[u8get(c, i) % SEQ_IN_MODES]); return;
     }
 }
 
@@ -162,7 +195,8 @@ static void emit(HcUiOut *o, int cc, int v)
 
 static int sel_param(const HcUi *u)
 {
-    if (u->screen == HCUI_HOME) return MACRO;
+    if (u->screen == HCUI_SEQ) return SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + (u->sparam & 3);
+    if (u->screen == HCUI_KIT) return MACRO;
     const Page *pg = &BLOCKS[u->block].pages[u->page];
     return pg->first + (u->row < pg->count ? u->row : 0);
 }
@@ -182,12 +216,14 @@ static void preset_say(HcUi *u, uint32_t now, const char *head)
 
 static void act_a_turn(HcUi *u, int d)
 {
-    if (u->screen == HCUI_HOME) { int b = ((int)u->block + d) % HCUI_BLOCKS; u->block = (uint8_t)(b < 0 ? b + HCUI_BLOCKS : b); }
+    if (u->screen == HCUI_SEQ) { int t = ((int)u->trk + d) % SEQ_TRACKS; u->trk = (uint8_t)(t < 0 ? t + SEQ_TRACKS : t); }
+    else if (u->screen == HCUI_KIT) { int b = ((int)u->block + d) % HCUI_BLOCKS; u->block = (uint8_t)(b < 0 ? b + HCUI_BLOCKS : b); }
     else { int n = BLOCKS[u->block].pages[u->page].count, r = (int)u->row + d; u->row = (uint8_t)(r < 0 ? 0 : r >= n ? n - 1 : r); }
 }
 static void act_a_press(HcUi *u)
 {
-    if (u->screen == HCUI_HOME) { u->screen = HCUI_BLOCK; u->page = 0; u->row = 0; }
+    if (u->screen == HCUI_SEQ) u->sparam = (uint8_t)((u->sparam + 1) & 3);
+    else if (u->screen == HCUI_KIT) { u->screen = HCUI_BLOCK; u->page = 0; u->row = 0; }
     else { u->page = (uint8_t)((u->page + 1) % BLOCKS[u->block].npages); u->row = 0; }
 }
 
@@ -263,7 +299,9 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
         return;
     }
     if (u->a_down) {
-        if (!u->a_long && now - u->a_t0 >= HCUI_HOLD_MS) { u->a_long = 1; u->screen = HCUI_HOME; u->dirty = 1; }
+        if (!u->a_long && now - u->a_t0 >= HCUI_HOLD_MS) {   /* one level up; KIT <-> SEQ */
+            u->a_long = 1; u->screen = u->screen == HCUI_KIT ? HCUI_SEQ : HCUI_KIT; u->dirty = 1;
+        }
         if (!a) { u->a_down = 0; if (!u->a_long) { act_a_press(u); u->dirty = 1; } }
     }
     if (u->b_down) {
@@ -276,9 +314,12 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
         if (!b) {
             u->b_down = 0;
             if (!u->b_long) {
-                if (c && is_switch(i)) {
-                    int v = hcui_param_get(c, i);
-                    emit(out, P[i].cc, P[i].kind == K_HI3 ? (v < 43 ? 64 : v < 86 ? 127 : 0) : (v ? 0 : 127));
+                if (u->screen == HCUI_SEQ) {       /* sequencer: B press = every track to step 1 */
+                    emit(out, SEQ_CC_RESET, 127); say(u, now, "STAP 1");
+                } else if (c && is_switch(i)) {
+                    int v = hcui_param_get(c, i), k = P[i].kind;
+                    if (k == K_MULT) emit(out, P[i].cc, INMODE_CC[(u8get(c, i) + 1) % SEQ_IN_MODES]);
+                    else emit(out, P[i].cc, k == K_HI3 ? (v < 43 ? 64 : v < 86 ? 127 : 0) : (v ? 0 : 127));
                 }
                 u->dirty = 1;
             }
@@ -297,6 +338,8 @@ uint32_t hcui_signature(const HcUi *u, const Chain *c, uint32_t now)
         MIX(c->trig_count != u->trig_seen || now < u->trig_flash_until);
         for (int i = 0; i < NP; i++) MIX(hcui_param_get(c, i));
         MIX(c->mode); MIX(c->sh.harm);
+        if (u->screen == HCUI_SEQ) { MIX(u->trk); MIX(u->sparam); MIX(c->seq.pulses != 0);
+            for (int k = 0; k < SEQ_TRACKS; k++) MIX(c->seq.t[k].pos); }
     }
 #undef MIX
     return h;
@@ -338,6 +381,13 @@ static void icon(VecFb *fb, int blk, float x, float y, float w, float h, VecColo
     } else if (blk == HCUI_B_MACKIE) {
         static const float LV[5] = { .2f, .55f, .9f, .4f, .7f };
         for (int k = 0; k < 5; k++) { float bx = x + w * (.1f + .2f * (float)k); vec_line(fb, bx, y + h, bx, y + h * (1.f - LV[k]), c, I); }
+    } else if (blk == HCUI_B_SEQ) {                   /* E(5,8) as a polygon in a circle */
+        static const float EX[8] = { 0.f, .7071f, 1.f, .7071f, 0.f, -.7071f, -1.f, -.7071f };
+        static const int HIT[5] = { 0, 2, 3, 5, 6 };
+        float cx = x + w * .5f, cy = y + h * .5f, r = (h < w ? h : w) * .45f;
+        for (int k = 0; k < 8; k++) vec_line(fb, cx + EX[k] * r, cy - EX[(k + 6) % 8] * r, cx + EX[(k + 1) % 8] * r, cy - EX[(k + 7) % 8] * r, c, I * .4f);
+        for (int k = 0; k < 5; k++) { int a = HIT[k], b = HIT[(k + 1) % 5];
+            vec_line(fb, cx + EX[a] * r, cy - EX[(a + 6) % 8] * r, cx + EX[b] * r, cy - EX[(b + 6) % 8] * r, c, I); }
     } else {
         static const float SP[] = { .02f, .3f, .27f, .55f, .8f };
         vec_line(fb, x, y + h * .75f, x + w, y + h * .75f, c, I * .5f);
@@ -390,6 +440,110 @@ static void knob(VecFb *fb, float x, float y, float r, int v, int selected,
     }
 }
 
+/* sin/cos without libm (freestanding): range-reduced odd/even polynomials, error < 1e-4 */
+static float hsin(float x)
+{
+    const float PI = 3.14159265f, TWO = 6.28318531f;
+    while (x > PI) x -= TWO;
+    while (x < -PI) x += TWO;
+    if (x > PI * .5f) x = PI - x; else if (x < -PI * .5f) x = -PI - x;
+    float x2 = x * x;
+    return x * (1.f - x2 * (1.f / 6.f - x2 * (1.f / 120.f - x2 * (1.f / 5040.f))));
+}
+static float hcos(float x) { return hsin(x + 1.57079633f); }
+
+/* the sequencer: every track as a step strip (one cell = one 16th for every track, so
+ * different lengths line up in time) and the chosen track as a euclidean circle */
+static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
+{
+    const int land = W >= H;
+    const VecColor SC = SEQ_COLOR, BD = BLOCKS[HCUI_B_909].color;
+    float y0 = 26.f, rh = land ? 20.f : 18.f, x0 = 30.f, x1 = land ? 196.f : W - 8.f;
+    int maxlen = 8;
+    for (int k = 0; k < SEQ_TRACKS; k++) { int n = seq_len(&c->seq.t[k]); if (n > maxlen) maxlen = n; }
+    float cw = (x1 - x0) / (float)maxlen;
+    for (int k = 0; k < SEQ_TRACKS; k++) {
+        const SeqTrack *t = &c->seq.t[k];
+        int n = seq_len(t), sel = k == u->trk, sounding = k < TRACKS_SOUNDING;
+        int cur = (t->pos + n - 1) % n;                    /* the step that played last */
+        float y = y0 + rh * (float)k, base = y + rh - 4.f;
+        VecColor col = sounding ? BD : SC;
+        if (sel) { vec_text(fb, 2.f, y + 5.f, 7.f, 0.f, ">", col, 1.f, 0); rect(fb, x0 - 3.f, y + 1.f, (float)n * cw + 4.f, rh - 2.f, col, .3f); }
+        vec_text(fb, 10.f, y + 5.f, 7.f, 0.f, TRACK[k], sel ? TXT : sounding ? MUTED : DIM, sel ? 1.f : .85f, 0);
+        for (int i = 0; i < n; i++) {
+            float x = x0 + cw * ((float)i + .5f);
+            int hit = t->hit_mask >> i & 1u, acc = t->acc_mask >> i & 1u;
+            float I = (sounding ? 1.f : .6f) * (sel ? 1.f : .75f);
+            if (hit) vec_line(fb, x, base, x, base - (acc ? rh - 6.f : rh * .55f), col, acc ? I * 1.15f : I);
+            else vec_line(fb, x - .8f, base, x + .8f, base, DIM, .6f);
+            if (i == cur && c->seq.pulses) vec_line(fb, x - cw * .45f, base + 2.5f, x + cw * .45f, base + 2.5f, TXT, 1.f);
+        }
+    }
+    /* the chosen track: circle, steps, hits as a polygon, the current step */
+    const SeqTrack *t = &c->seq.t[u->trk % SEQ_TRACKS];
+    int n = seq_len(t), cur = (t->pos + n - 1) % n, sounding = u->trk < TRACKS_SOUNDING;
+    VecColor col = sounding ? BD : SC;
+    float cx = land ? 258.f : 58.f, cy = land ? 80.f : y0 + rh * 8.f + 48.f, r = land ? 44.f : 40.f;
+    float px[SEQ_MAXLEN], py[SEQ_MAXLEN]; int hits[SEQ_MAXLEN], nh = 0;
+    for (int i = 0; i < n; i++) {
+        float a = 6.28318531f * (float)i / (float)n;     /* step 1 at the top, clockwise */
+        px[i] = cx + hsin(a) * r; py[i] = cy - hcos(a) * r;
+        int h = t->hit_mask >> i & 1u, ac = t->acc_mask >> i & 1u;
+        if (h) { hits[nh++] = i;
+            float ox = (px[i] - cx) / r, oy = (py[i] - cy) / r, l = ac ? 7.f : 4.f;
+            vec_line(fb, px[i] - ox * 2.f, py[i] - oy * 2.f, px[i] + ox * l, py[i] + oy * l, col, ac ? 1.15f : 1.f);
+        } else vec_line(fb, px[i] - 1.f, py[i], px[i] + 1.f, py[i], DIM, .8f);
+    }
+    for (int k = 0; k < nh && nh > 1; k++) {
+        int a = hits[k], b = hits[(k + 1) % nh];
+        vec_line(fb, px[a], py[a], px[b], py[b], col, .55f);
+    }
+    if (c->seq.pulses) {
+        float ox = (px[cur] - cx) / r, oy = (py[cur] - cy) / r;
+        vec_line(fb, cx + ox * (r * .25f), cy + oy * (r * .25f), cx + ox * (r - 5.f), cy + oy * (r - 5.f), TXT, .9f);
+    }
+    /* name and the four values, the chosen one boxed */
+    char v[12];
+    vec_text(fb, cx - vec_text_width(TRACK[u->trk % SEQ_TRACKS], 9.f) * .5f, cy - 4.f, 9.f, 0.f, TRACK[u->trk % SEQ_TRACKS], col, 1.f, 0);
+    static const char *const LBL[4] = { "LEN", "HITS", "ROT", "ACC" };
+    float gx = land ? 206.f : 116.f, gy = land ? 134.f : cy - 40.f, gw = land ? 54.f : 60.f, gh = 26.f;
+    for (int p = 0; p < 4; p++) {
+        int pi = SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + p, s = p == u->sparam;
+        float x = gx + gw * (float)(p % 2), y = gy + gh * (float)(p / 2);
+        if (s) rect(fb, x, y, gw - 4.f, gh - 4.f, col, 1.f);
+        vec_text(fb, x + 4.f, y + 2.f, 7.f, 0.f, LBL[p], s ? TXT : MUTED, .9f, 0);
+        hcui_param_text(c, pi, v);
+        text_r(fb, x + gw - 8.f, y + 10.f, 9.f, v, s ? TXT : MUTED, 1.f);
+    }
+    /* clock sources */
+    char ck[24]; char *e = ck;
+    if (c->seq.clk_in) {               /* AUTO shows what it found and the tempo */
+        e = put_str(e, "IN ");
+        if (c->seq.in_mode == SEQ_IN_AUTO) {
+            static const char *const K[3] = { "AUDIO", "TRIG", "KLOK" };
+            e = put_str(e, K[c->seq.kind % 3]);
+            if (c->seq.kind == SEQ_KIND_CLOCK && c->seq.res == -6) e = put_str(e, " 24");
+        } else e = put_str(e, INMODE_TXT[c->seq.in_mode % SEQ_IN_MODES]);
+        int bpm = seq_input_bpm(&c->seq);
+        if (bpm > 0 && c->seq.since < c->seq.max_p) { e = put_str(e, " "); e = put_int(e, bpm); }
+    }
+    if (c->seq.clk_midi) { if (e != ck) e = put_str(e, " "); e = put_str(e, "MIDI"); }
+    if (e == ck) put_str(e, "GEEN KLOK");
+    if (land) text_r(fb, W - 6.f, 26.f, 6.f, ck, MUTED, .8f);
+    else vec_text(fb, gx, gy + 2.f * gh + 4.f, 6.f, 0.f, ck, MUTED, .8f, 0);
+    if (!sounding) vec_text(fb, land ? 206.f : gx, land ? 188.f : gy + 2.f * gh + 14.f, 5.f, 0.f, "KLANK VOLGT (909-KIT)", DIM, .9f, 0);
+    if (land) {
+        const char *h = "A: SPOOR  A DRUK: WAARDE  B: +/-  B DRUK: STAP 1  A LANG: KLANK";
+        float hs = 6.f, tw = vec_text_width(h, hs);
+        if (tw > W - 10.f) hs *= (W - 10.f) / tw;          /* fit the line, never cut it */
+        vec_text(fb, 5.f, H - 15.f, hs, 0.f, h, MUTED, .75f, 0);
+    }
+    else {
+        vec_text(fb, 6.f, H - 25.f, 6.f, 0.f, "A: SPOOR  A DRUK: WAARDE  B: +/-", MUTED, .7f, 0);
+        vec_text(fb, 6.f, H - 15.f, 6.f, 0.f, "B DRUK: STAP 1  A LANG: KLANK", MUTED, .7f, 0);
+    }
+}
+
 int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
 {
     float W = (float)fb->w, H = (float)fb->h;
@@ -398,6 +552,8 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
 
     /* header: name, where we are, trigger lamp, state */
     vec_text(fb, 6.f, 5.f, 9.f, .15f, "NHC", BLOCKS[HCUI_B_909].color, 1.f, 0);
+    if (u->screen == HCUI_SEQ) vec_text(fb, 40.f, 5.f, 9.f, 0.f, "SEQ", SEQ_COLOR, 1.f, 0);
+    else if (u->screen == HCUI_KIT) vec_text(fb, 40.f, 5.f, 9.f, 0.f, "KLANK", TXT, .8f, 0);
     if (u->screen == HCUI_BLOCK) {
         const Block *bk = &BLOCKS[u->block];
         char t[24]; char *e = put_str(t, bk->name);
@@ -425,8 +581,10 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
     vec_line(fb, 4.f, 21.f, W - 4.f, 21.f, DIM, .6f);
 
     char val[16];
-    if (u->screen == HCUI_HOME) {
-        /* the chain: three blocks side by side (stacked on a portrait panel) */
+    if (u->screen == HCUI_SEQ) {
+        if (c) draw_seq(u, fb, c, W, H);
+    } else if (u->screen == HCUI_KIT) {
+        /* the chain: the blocks side by side (stacked on a portrait panel) */
         int cols = W >= H ? HCUI_BLOCKS : 1, rows = (HCUI_BLOCKS + cols - 1) / cols;
         float gap = 6.f, bx0 = 8.f, by0 = 30.f;
         float bw = (W - 2.f * bx0 - gap * (float)(cols - 1)) / (float)cols;
@@ -461,7 +619,7 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         hcui_param_text(c, MACRO, val);
         text_r(fb, W - 14.f, my + 7.f, 8.f, val, TXT, 1.f);
         bar(fb, 34.f + lw, my + 11.f, W - 84.f - lw, hcui_param_get(c, MACRO), 0, TRIG_COLOR, 1.f);
-        vec_text(fb, 8.f, H - 15.f, 6.f, 0.f, "A: BLOK  A DRUK: OPEN  A+B: BYPASS", MUTED, .7f, 0);
+        vec_text(fb, 8.f, H - 15.f, 6.f, 0.f, "A: BLOK  A DRUK: OPEN  A LANG: SEQ  A+B: BYPASS", MUTED, .7f, 0);
     } else {
         const Block *bk = &BLOCKS[u->block];
         const Page *pg = &bk->pages[u->page];
@@ -506,7 +664,7 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         }
         char cc[16]; char *e = put_str(cc, "CC "); put_int(e, P[sel_param(u)].cc);
         vec_text(fb, 8.f, H - 15.f, 6.f, 0.f, cc, MUTED, .7f, 0);
-        vec_text(fb, 52.f, H - 15.f, 6.f, 0.f, "A: KIES  A DRUK: PAGINA  A LANG: HOME", MUTED, .7f, 0);
+        vec_text(fb, 52.f, H - 15.f, 6.f, 0.f, "A: KIES  A DRUK: PAGINA  A LANG: TERUG", MUTED, .7f, 0);
     }
 
     if (c == 0) text_r(fb, W - 8.f, H - 30.f, 7.f, "KETEN START...", MUTED, .8f);

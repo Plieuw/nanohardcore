@@ -385,6 +385,14 @@ Keuze van de eigenaar (2026-11-27): **alle graphics zijn vector**, in de stijl v
 
 Daarna blijft het beeld staan met langzame sterren. Gemaakt in de geest van de Atari-vectorkasten, met eigen letters, zonder logo's of lettertypes van anderen. Voorbeeld: `docs/img/opstartscherm.gif`, of `make ui`.
 
+## Sequencer (thuisscherm, 2026-11-30)
+
+`dsp/seq.c` + de ingangsklassering in `dsp/chain.c` (`ic_tick`). De beschrijving voor gebruikers staat in de README, §Euclidische sequencer. Firmware-haken:
+- MIDI-klok via `nc_midi_rt` op `0x4002e092`, zie `docs/ble-midi.md` §3.
+- `nc_hc_seq[4]`: stappen, (soort | resolutie << 8), BD-slagen, ingangsgebeurtenissen; per blok bijgewerkt voor diagnose.
+
+UI-schermen: SEQ (thuis) ↔ KLANK (blokken) ↔ blokpagina; A lang = een niveau terug. Emulatie: thuis = SEQ, A lang → KLANK, A kort → blok. Een sequencerframe kost 18,6 ms, een knoppenpagina 50,2 ms.
+
 ## Fase C: apparaat
 
 - Eigen opstartscherm: **gebouwd en op de pedal bevestigd** (v0.1-beta2, 2026-11-28).

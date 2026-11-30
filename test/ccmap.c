@@ -11,7 +11,7 @@ static void run(int cc, int val, float *L, float *R){
   /* a context where every control is audible: low clocks for bleed, envelopes on, mild drive */
   chain_midi(&c,0xB0,25,60); chain_midi(&c,0xB0,26,70); chain_midi(&c,0xB0,29,50); chain_midi(&c,0xB0,30,70);
   chain_midi(&c,0xB0,88,90); chain_midi(&c,0xB0,89,40); chain_midi(&c,0xB0,27,30); chain_midi(&c,0xB0,31,30);
-  chain_midi(&c,0xB0,104,40); chain_midi(&c,0xB0,90,60); chain_midi(&c,0xB0,107,60); chain_midi(&c,0xB0,110,90);  /* MID on: MID FREQ audible */
+  chain_midi(&c,0xB0,104,40); chain_midi(&c,0xB0,90,60); chain_midi(&c,0xB0,107,60); chain_midi(&c,0xB0,110,90);  /* MID on: MID FREQ audible */ chain_midi(&c,0xB0,73,110);  /* input = AUDIO: the drum detector (hold-off) decides */
   if(cc>=0) chain_midi(&c,0xB0,(unsigned char)cc,(unsigned char)val);
   for(int i=0;i<N;i+=64){ int m=N-i<64?N-i:64; if(i/64==(FS/4)/64) chain_midi(&c,0x90,36,90); chain_process(&c,in+i,L+i,R+i,(uint32_t)m); }
 }

@@ -158,8 +158,36 @@ pk = 0.
 for k in range(12): ol, orr, n = block(k, [0.] * N); pk = max(pk, max(abs(x) for x in ol))
 res['midi_drained'] = head() == tail()
 res['midi_note_kick_peak'] = pk                               # stille input: alleen de MIDI-noot laat de 909 slaan
+# 4c. MIDI-klok: de parser roept op 0x4002e092 (`jal 0x40029a52`) nu nc_midi_rt aan, die
+#     F8/FA/FB/FC in de wachtrij zet voor de sequencer en daarna de native functie aanroept.
+RT_CALL, RT_NEXT, RT_NATIVE = 0x4002e08c, 0x4002e096, 0x40029a52
+rt_native = []
+def rt_hook(uc, addr, size, _):
+    rt_native.append((uc.reg_read(r.UC_RISCV_REG_A0), uc.reg_read(r.UC_RISCV_REG_A1), uc.reg_read(r.UC_RISCV_REG_A2)))
+    uc.reg_write(r.UC_RISCV_REG_PC, uc.reg_read(r.UC_RISCV_REG_RA))
+hr = u.hook_add(UC_HOOK_CODE, rt_hook, begin=RT_NATIVE, end=RT_NATIVE)
+def stop_next(uc, addr, size, _): uc.emu_stop()
+hn = u.hook_add(UC_HOOK_CODE, stop_next, begin=RT_NEXT, end=RT_NEXT)
+def realtime(port, byte, stamp=1234):
+    sp = STR + 0x7000; u.reg_write(r.UC_RISCV_REG_SP, sp)
+    u.reg_write(r.UC_RISCV_REG_A0, stamp); u.reg_write(r.UC_RISCV_REG_S0, byte); u.reg_write(r.UC_RISCV_REG_S8, port)
+    try: u.emu_start(RT_CALL, STOP, count=20000)
+    except Exception: pass
+    return u.reg_read(r.UC_RISCV_REG_PC) == RT_NEXT and u.reg_read(r.UC_RISCV_REG_SP) == sp
+SEQ = SYM['nc_hc_seq']; sq_ = lambda i: struct.unpack('<I', u.mem_read(SEQ + 4 * i, 4))[0]
+for k in range(2): block(k, [0.] * N)                         # wachtrij leeg, toestand gemeld
+h0, p0 = head(), sq_(0)
+rt_ok = realtime(1, 0xFA) and all(realtime(k & 1, 0xF8) for k in range(24))
+queued = head() - h0
+for k in range(2): block(k, [0.] * N)
+res['midi_clock'] = dict(returns=rt_ok, queued=queued, native_calls=len(rt_native),
+                         native_args_kept=all(a == (k & 1 if i else 1, 0xF8 if i else 0xFA, 1234) for i, (k, a) in enumerate(zip([0] + list(range(24)), rt_native))),
+                         steps=sq_(0) - p0)
 u.mem_write(FX2SUB, b'\x03')
 res['midi_cc_inactive'] = midi(0, 0xB0, 24, 100)
+n_before = len(rt_native); h0 = head()
+res['midi_clock']['inactive_native_only'] = realtime(1, 0xF8) and head() == h0 and len(rt_native) == n_before + 1
+u.hook_del(hr); u.hook_del(hn)
 u.hook_del(hh)
 
 # 5. UI
@@ -344,8 +372,12 @@ f_before = scr(2); _, n_idle = ui_at(3020 + 3730); idle_drew = scr(2) - f_before
 head0 = uih()
 u.mem_write(0x30117f76, struct.pack('<h', 2)); ui_at(3020 + 3760)      # enc2 = B: +2
 head1 = uih()
-pins[39] = 0; ui_at(3020 + 3780); ui_at(3020 + 3800); ui_at(3020 + 3820)
-pins[39] = 1; ui_at(3020 + 3840); _, n_block = ui_at(3020 + 3860)        # A kort: blok open (knoppenpagina)
+seq_home = scr(8) == 0                                                   # thuis = de sequencer
+pins[39] = 0
+for t_ in range(3780, 4440, 20): ui_at(3020 + t_)                       # A lang (0,66 s): naar KLANK
+pins[39] = 1; ui_at(3020 + 4450); ui_at(3020 + 4460); kit = scr(8)   # 2 ticks los (ontdendering)
+pins[39] = 0; ui_at(3020 + 4480); ui_at(3020 + 4500); ui_at(3020 + 4520)
+pins[39] = 1; ui_at(3020 + 4540); _, n_block = ui_at(3020 + 4560)        # A kort: blok open (knoppenpagina)
 opened = scr(8)
 call(SYM['nc_hc_enc_dispatch'])
 # native weergave stil, native timers lopen door
@@ -358,7 +390,7 @@ f0, p0 = scr(2), len(pans)
 u.mem_write(DISP + 0x30, struct.pack('<I', 1))                          # toch een native flush (flushing = 1)
 call(dw(0x28), (DISP, STR, FBMEM))
 quiet.update(flush_ready=dw(0x30) == 0, flush_panned=len(pans) - p0, flushes_caught=lvg(1))
-ui_at(3020 + 3870)
+ui_at(3020 + 4580)
 quiet['redrawn_after_native_flush'] = scr(2) - f0
 # aan/uit-knop na de overname: zoals native naar de Livtra-UI (alleen bij een wijziging of ingedrukt)
 u.mem_write(0x30111620, b'\0\0'); ne = native['enc']
@@ -368,13 +400,13 @@ pwr_ok = pwr['posted'] == [400, 1600, 0] and native['enc'] == ne
 pw = lambda i: struct.unpack('<I', u.mem_read(SYM['nc_hc_pwr'] + 4 * i, 4))[0]
 timer = []
 for k, ms in enumerate((150, 800, 1600, 0)):
-    pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch']); f0 = scr(2); ui_at(3020 + 3900 + 20 * k); timer.append((pw(2), scr(2) - f0))
+    pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch']); f0 = scr(2); ui_at(3020 + 4600 + 20 * k); timer.append((pw(2), scr(2) - f0))
 pwr_ok = pwr_ok and timer == [(0, 0), (461, 1), (1000, 1), (0, 1)]
 res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=[scr(3), scr(4), scr(5), scr(6)],
                      pans=pans[:6], boot_frame_match_pct=round(100 * same / (W_ * H_), 2),
                      instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home, ms_block_frame=round(n_block / ipt[0] / 1000, 1),
                      ms_boot_frame=round(n_boot / INSTR_PER_US / 1000, 1), ms_home_frame=round(n_home / INSTR_PER_US / 1000, 1),
-                     cc_queued_by_B=head1 - head0, a_press_opens_block=opened == 1,
+                     cc_queued_by_B=head1 - head0, a_press_opens_block=opened == 2, seq_home=seq_home, a_hold_kit=kit == 1,
                      native_enc_after_takeover=native['enc'] - gr['native_enc'],
                      native_lvgl_after_takeover=native['lvgl'] - gr['native_lvgl'],
                      idle_tick_drew=idle_drew, instr_idle_tick=n_idle, quiet=quiet, lvgl_ticks_on=lvg(0),
@@ -496,7 +528,9 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['fase_b']['grace']['returns'] == [7, 7, 7] and res['fase_b']['grace']['native_enc'] == 1
       and res['fase_b']['state'] == 1 and res['fase_b']['pans'][:4] == [1, 0, 1, 0]
       and res['fase_b']['boot_frame_match_pct'] >= 99.0 and res['fase_b']['cc_queued_by_B'] == 1
-      and res['fase_b']['a_press_opens_block'] and res['fase_b']['native_enc_after_takeover'] == 0
+      and res['fase_b']['a_press_opens_block'] and res['fase_b']['seq_home'] and res['fase_b']['a_hold_kit']
+      and res['midi_clock'] == dict(returns=True, queued=25, native_calls=25, native_args_kept=True, steps=4, inactive_native_only=True)
+      and res['fase_b']['native_enc_after_takeover'] == 0
       and res['fase_b']['native_lvgl_after_takeover'] == res['fase_b']['lvgl_ticks_on'] > 0
       and res['fase_b']['quiet'] == dict(inv_p=0, inv_en_cnt=0, flush_is_ours=True, refr_timer_paused=1, ticks_on=res['fase_b']['quiet']['ticks_on'],
                                          inv_p_after_invalidate=0, flush_ready=True, flush_panned=0, flushes_caught=1, redrawn_after_native_flush=1)

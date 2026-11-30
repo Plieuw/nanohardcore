@@ -172,6 +172,61 @@ De bank staat nu nog in **RAM**, dus na uitzetten leeg. Opslaan naar de flash mo
 
 **Trigger:** de onset-detector vergelijkt het vermogen over 1 ms met dat over 30 ms (factor 3). De piek in de eerste 1,5 ms bepaalt de 909-ACCENT. Latentie: ~1,5–3 ms. Bij een basdrum die over een nagalmende tom heen valt is dat ~7 ms. Een schone trigger-puls is het strakst.
 
+## Euclidische sequencer (thuisscherm)
+
+8 sporen (BD SD LT MT HT CP CH OH). Nu speelt alleen de BD; de andere stemmen komen met de 909-kit. Per spoor:
+- **LENGTE** 1…32 stappen. Sporen met een andere lengte lopen polymetrisch.
+- **HITS**: het aantal slagen, zo gelijk mogelijk verdeeld (Bjorklund).
+- **ROTATIE**: schuift het patroon naar rechts.
+- **ACCENT**: het aantal accenten, euclidisch verdeeld over de slagen. Een gewone slag speelt de BD op accentniveau 0,45; een accent op 0,45 + 0,55 × ACCENT (CC 14).
+
+De standaardpatronen zijn 909-house/techno: BD vier op de vloer, SD/CP backbeat, CH achtsten met accent op de tel, OH offbeat.
+
+**Klok, geen eigen tempo.** De sequencer loopt op de ingang en/of MIDI-klok (24 ppqn, een stap per 6 klokken; Start = stap 1, Stop = stil). Beide mogen tegelijk aan.
+
+**De ingang herkent zelf wat erop zit (AUTO, standaard).** Per gebeurtenis kijkt hij naar de golfvorm:
+- **KLOK**: een blokgolf (de piek valt binnen 0,4 ms na de flank) die een flink deel van zijn periode hoog blijft (≥ 25 % of ≥ 20 ms). Elke stijgende flank telt; een klok speelt nooit zelf de BD.
+- **TRIGGER**: dezelfde scherpe flank, maar kort (een paar ms). Een drumslag: speelt de BD (accent uit het niveau) en zet de sequencer verder, direct op de flank.
+- **AUDIO**: alles wat langer naar zijn piek klimt, zoals de BD-uitgang van een drumcomputer. De drumdetector vindt hem; hij speelt de BD en zet de sequencer verder.
+
+De soort is een stemming over de laatste 4 gebeurtenissen, dus één afwijkende puls verandert niets. Zolang er nog geen stemming is, speelt een korte puls zijn BD aan het eind van de puls, een paar ms laat.
+
+**De resolutie volgt uit het tempo.** De mediaan van de laatste 3 intervallen wordt gelezen als de zestiende die tussen 80 en 160 BPM valt:
+
+| interval | lezing |
+|---|---|
+| ~10–31 ms | 24 ppqn (DIN sync): een stap per 6 pulsen |
+| 83–188 ms | een stap per gebeurtenis |
+| 188–375 ms | achtsten: 2 stappen per gebeurtenis |
+| 375–750 ms | kwarten: 4 stappen per gebeurtenis |
+
+De zestienden tussen twee gebeurtenissen volgen op een vierde (of helft) van het laatste interval. Komt de volgende gebeurtenis eerder, dan worden de nog niet gespeelde stappen stil overgeslagen: de maat blijft op de tel.
+
+**Handmatige standen:** PULS (een stap per flank), PULS 24, AUDIO X1 en AUDIO X4.
+
+| CC | functie |
+|---|---|
+| 32–39 | LENGTE spoor 1–8 (1…32) |
+| 40–47 | HITS spoor 1–8 (0…lengte) |
+| 48–55 | ROTATIE spoor 1–8 |
+| 56–63 | ACCENT spoor 1–8 (0…hits) |
+| 70 | KLOK INGANG (≥ 64 aan) |
+| 71 | KLOK MIDI (≥ 64 aan) |
+| 72 | INGANG>BD: de ingang speelt zelf ook de BD (audio en trigger, ≥ 64 aan) |
+| 73 | INGANG: 0–25 AUTO, 26–51 PULS, 52–77 PULS 24, 78–103 AUDIO X1, 104+ AUDIO X4 |
+| 74 | elke waarde: alle sporen naar stap 1 (niet in presets) |
+| realtime | F8 klok · FA start (stap 1) · FB continue · FC stop |
+
+Presets bewaren de patronen en de klokinstellingen mee: het zijn CC's.
+
+**Op de pedal**
+- Het thuisscherm is de sequencer: per spoor een stappenstrook (één cel = één zestiende voor elk spoor, zodat verschillende lengtes in de tijd gelijk lopen), plus de cirkel van het gekozen spoor met de slagen als veelhoek.
+- A draaien = spoor, A kort = volgende waarde (LEN, HITS, ROT, ACC), B draaien = ±1, B kort = alle sporen naar stap 1, B lang = beginwaarde.
+- A lang = KLANK (de blokken 909, SHERMAN, MACKIE, SEQ) en terug. Op een blokpagina is A lang een niveau terug.
+- Het blok SEQ bevat KLOK INGANG, INGANG, KLOK MIDI en INGANG>BD.
+- Rechtsboven staat wat AUTO vond en het tempo, bv. `IN TRIG 120 MIDI`.
+- Getest in `test/seq.c` en `emulate.py`.
+
 ## Verificatie
 - 909: de rustpitch volgt uit de componenten alleen en komt uit op **~56 Hz**. De sweep start bij ~215 Hz (accent max), het TUNE-bereik is τ 7–29 ms en DECAY loopt tot ~0,9 s (tot −40 dB).
 - Trigger: 24/24 pulsen gedetecteerd. Op de drumloop vuurden alle kicks, snares en toms, plus een deel van de ghost-hats (hangt af van de gevoeligheid).
