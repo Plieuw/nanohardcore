@@ -42,7 +42,7 @@ void seq_init(Seq *s, uint32_t fs)
         t->len = DEF[k][0]; t->hits = DEF[k][1]; t->rot = DEF[k][2]; t->acc = DEF[k][3];
         seq_build_track(t);
     }
-    s->clk_in = 1; s->clk_midi = 1; s->in_bd = 1; s->in_mode = SEQ_IN_AUTO; s->midi_run = 1;
+    s->clk_in = 1; s->clk_midi = 1; s->in_bd = 1; s->in_mode = SEQ_IN_AUTO; s->midi_run = 1; s->midi_out = 1;
     s->fs = fs; s->min_p = fs / 125u; s->max_p = fs * 2u;   /* 8 ms .. 2 s between events */
 }
 

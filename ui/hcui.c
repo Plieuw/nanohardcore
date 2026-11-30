@@ -59,6 +59,8 @@ static const Param P[] = {
     /* 71 SEQ KLOK */
     U8("KLOK INGANG", SEQ_CC_CLK_IN, K_UBOOL, seq.clk_in), U8("INGANG", SEQ_CC_IN_MODE, K_MULT, seq.in_mode),
     U8("KLOK MIDI", SEQ_CC_CLK_MIDI, K_UBOOL, seq.clk_midi), U8("INGANG>BD", SEQ_CC_IN_BD, K_UBOOL, seq.in_bd),
+    /* 75 */
+    U8("MIDI UIT CH10", SEQ_CC_MIDI_OUT, K_UBOOL, seq.midi_out),
 };
 #define NP ((int)(sizeof P / sizeof P[0]))
 #define SEQ_P0 39
@@ -76,7 +78,7 @@ static const Block BLOCKS[HCUI_BLOCKS] = {
     { "SHERMAN", "SHRMN", { 242, 194, 48 }, 4,
       { { "F1", 9, 5 }, { "F2", 14, 6 }, { "ADSR", 20, 4 }, { "IN", 24, 4 } } },
     { "MACKIE", "MACKIE", { 57, 194, 176 }, 2, { { "STRIP", 28, 7 }, { "UIT", 35, 4 } } },
-    { "SEQ", "SEQ", { 150, 120, 255 }, 1, { { "KLOK", 71, 4 } } },
+    { "SEQ", "SEQ", { 150, 120, 255 }, 1, { { "KLOK", 71, 5 } } },
 };
 #define MACRO 0                      /* TRIG SENS: B on the KIT screen */
 static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28, 72 };   /* value shown per block */

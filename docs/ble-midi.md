@@ -160,8 +160,13 @@ Een nieuwe uitgave moet het vorige manifest toevoegen als upgradebron:
 - **Andere firmwareversie:** de adressen gelden alleen voor 1.2 (stock-genormaliseerde hash
   `eb3d8681…9d1b24`). `build.py` controleert de originele bytes op elke haakplek en
   weigert bij een verschil.
-- **MIDI uitsturen** (bijvoorbeeld een gate-out als noot) bestaat nog niet. Daarvoor moet de
-  native verzendfunctie voor BLE en USB eerst worden gevonden.
+- **MIDI uitsturen** bestaat sinds 2026-11-30: de sequencer stuurt zijn stappen als noten op
+  kanaal 10 (`screen.c`, `midi_out_poll`). `0x4001851a(poort)` geeft de schrijffunctie per
+  poort (0 = USB, 1 = BLE; `*0x30111680` / `*0x30111684`, anders de standaard
+  `*0x3011164c`). Aanroep `schrijf(buf, len)` met ruwe MIDI-bytes, onder de mutex
+  `0x30111650` als byte `0x3011167c` gezet is (`0x4000c94c` / `0x4000ca56`), net als de
+  native SysEx-verzender. Emulatie: MIDI-klok FA + F8 → stap 1 →
+  `99 24 64 99 2a 7f` (BD 100, CH accent 127), de ronde erna `89 24 00 89 2a 00`.
 
 ## 9. Herkomst
 

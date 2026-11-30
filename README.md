@@ -215,15 +215,22 @@ De zestienden tussen twee gebeurtenissen volgen op een vierde (of helft) van het
 | 72 | INGANG>BD: de ingang speelt zelf ook de BD (audio en trigger, ≥ 64 aan) |
 | 73 | INGANG: 0–25 AUTO, 26–51 PULS, 52–77 PULS 24, 78–103 AUDIO X1, 104+ AUDIO X4 |
 | 74 | elke waarde: alle sporen naar stap 1 (niet in presets) |
+| 75 | MIDI UIT: elke stap als noot op **kanaal 10** (≥ 64 aan, standaard aan) |
 | realtime | F8 klok · FA start (stap 1) · FB continue · FC stop |
 
 Presets bewaren de patronen en de klokinstellingen mee: het zijn CC's.
+
+**Drumcomputer op MIDI-kanaal 10 (General MIDI).** Elke stap van elk spoor gaat als noot naar buiten over USB en BLE, ook van de sporen die op de pedal nog niet klinken. Zo stuurt de sequencer nu al een externe drumcomputer aan.
+- Noten: BD 36, SD 38, LT 41, MT 45, HT 48, CP 39, CH 42, OH 46.
+- Velocity 100, en 127 op een accent. De note-off volgt ~8 ms later.
+- De noten gaan via de native MIDI-schrijver per poort (`0x4001851a`), onder dezelfde mutex als de native SysEx-verzender, vanuit de taak `enc_poll` (elke ~8 ms). Reken dus op tot ~8 ms jitter, plus wat BLE zelf toevoegt.
+- **MIDI in op kanaal 10:** noot 36 (of 35) speelt de BD; de andere drumnoten komen met de 909-kit. Op de andere kanalen speelt elke noot de BD, zoals voorheen.
 
 **Op de pedal**
 - Het thuisscherm is de sequencer: per spoor een stappenstrook (één cel = één zestiende voor elk spoor, zodat verschillende lengtes in de tijd gelijk lopen), plus de cirkel van het gekozen spoor met de slagen als veelhoek.
 - A draaien = spoor, A kort = volgende waarde (LEN, HITS, ROT, ACC), B draaien = ±1, B kort = alle sporen naar stap 1, B lang = beginwaarde.
 - A lang = KLANK (de blokken 909, SHERMAN, MACKIE, SEQ) en terug. Op een blokpagina is A lang een niveau terug.
-- Het blok SEQ bevat KLOK INGANG, INGANG, KLOK MIDI en INGANG>BD.
+- Het blok SEQ bevat KLOK INGANG, INGANG, KLOK MIDI, INGANG>BD en MIDI UIT CH10.
 - Rechtsboven staat wat AUTO vond en het tempo, bv. `IN TRIG 120 MIDI`.
 - Getest in `test/seq.c` en `emulate.py`.
 

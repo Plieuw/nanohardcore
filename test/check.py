@@ -159,6 +159,9 @@ check("seq: manual PULS = a step per edge, PULS 24 = a step per 6, no BD from pu
       "puls1_pulses 48 puls1_trigs 0" in o and "puls24_pulses 8 puls24_trigs 0" in o, " / ".join(re.findall(r"puls\d+_pulses \d+ puls\d+_trigs \d+", o)))
 check("seq: kick x4 = 16ths at a quarter of the kick period", "x4_at 6000 12000 18000" in o, re.search(r"x4_at [\d ]+", o).group(0))
 check("seq: an early kick skips unplayed 16ths (bar stays on the kick)", "early_pos 5" in o, re.search(r"early_pos \d+", o).group(0))
+check("seq: MIDI out queues every step (BD + CH accented on step 1), off = nothing", "mo_queued 1 mo_hits 65 mo_acc 64" in o and "mo_off_queued 1" in o,
+      re.search(r"mo_queued.*", o).group(0))
+check("seq: MIDI in channel 10: note 36 = BD, 38 not (yet), other channels any note = BD", "ch10_bd 1 ch10_sd 0 ch1_any 1" in o, re.search(r"ch10_bd.*", o).group(0))
 check("seq: accented step louder than a normal one", float(re.search(r"acc_vtrig ([\d.]+)", o).group(1)) > float(re.search(r"normal_vtrig ([\d.]+)", o).group(1)),
       re.search(r"acc_vtrig.*", o).group(0))
 check("seq: presets keep the patterns and clock settings", "preset_pattern 1" in o, "")

@@ -402,6 +402,26 @@ timer = []
 for k, ms in enumerate((150, 800, 1600, 0)):
     pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch']); f0 = scr(2); ui_at(3020 + 4600 + 20 * k); timer.append((pw(2), scr(2) - f0))
 pwr_ok = pwr_ok and timer == [(0, 0), (461, 1), (1000, 1), (0, 1)]
+# MIDI uit (kanaal 10): de sequencer krijgt MIDI-klok, de audiotaak zet de stappen in de
+# ring, de taak enc_poll (nc_hc_enc_dispatch) stuurt ze via de native schrijver per poort.
+FAKEWR, WRFOR, RTNAT = 0x30170000, 0x4001851a, 0x40029a52
+sent = []
+def mo_hook(uc, addr, size, _):
+    if addr == WRFOR: ret(uc, FAKEWR)
+    elif addr == FAKEWR:
+        a0, a1 = uc.reg_read(r.UC_RISCV_REG_A0), uc.reg_read(r.UC_RISCV_REG_A1)
+        sent.append(bytes(uc.mem_read(a0, a1))); ret(uc)
+    elif addr == RTNAT: ret(uc)
+u.mem_write(FAKEWR, struct.pack('<I', 0x00008067))                     # nep-schrijver: ret
+hm = [u.hook_add(UC_HOOK_CODE, mo_hook, begin=x, end=x) for x in (WRFOR, FAKEWR, RTNAT)]
+call(SYM['nc_midi_rt'], (1, 0xFA, 0))
+call(SYM['nc_midi_rt'], (1, 0xF8, 0))
+chunk([0.0] * N)                                                       # audiotaak: wachtrij -> stap 1
+call(SYM['nc_hc_enc_dispatch']); first = list(sent)
+call(SYM['nc_hc_enc_dispatch']); second = sent[len(first):]
+for x in hm: u.hook_del(x)
+mo = struct.unpack('<3I', u.mem_read(SYM['nc_hc_midi_out'], 12))
+midi_out = dict(first=[b.hex() for b in first], second=[b.hex() for b in second], counters=list(mo))
 res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=[scr(3), scr(4), scr(5), scr(6)],
                      pans=pans[:6], boot_frame_match_pct=round(100 * same / (W_ * H_), 2),
                      instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home, ms_block_frame=round(n_block / ipt[0] / 1000, 1),
@@ -410,7 +430,7 @@ res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=
                      native_enc_after_takeover=native['enc'] - gr['native_enc'],
                      native_lvgl_after_takeover=native['lvgl'] - gr['native_lvgl'],
                      idle_tick_drew=idle_drew, instr_idle_tick=n_idle, quiet=quiet, lvgl_ticks_on=lvg(0),
-                     power_key_posted=pwr['posted'][:3], power_key_timer=timer, power_key_ok=pwr_ok)
+                     power_key_posted=pwr['posted'][:3], power_key_timer=timer, power_key_ok=pwr_ok, midi_out=midi_out)
 # 24-bit RGB888 wordt nu ook overgenomen (zoals de native tabel het toelaat)
 sa, ss = ALL['S']
 u.mem_write(sa, bytes(ss)); fbinfo.update(format=8, w=320, h=240); fake_disp()
@@ -535,6 +555,7 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['fase_b']['quiet'] == dict(inv_p=0, inv_en_cnt=0, flush_is_ours=True, refr_timer_paused=1, ticks_on=res['fase_b']['quiet']['ticks_on'],
                                          inv_p_after_invalidate=0, flush_ready=True, flush_panned=0, flushes_caught=1, redrawn_after_native_flush=1)
       and res['fase_b']['power_key_ok']
+      and res['fase_b']['midi_out']['first'] == ['992464992a7f'] and res['fase_b']['midi_out']['second'] == ['892400892a00']
       and res['fase_b']['no_disp_state'] == 2 and res['fase_b']['no_disp_reason'] == 7
       and res['fase_b']['bad_format_state'] == 2
       and res['fase_b']['bad_format_reason'] == 4 and res['fase_b']['bad_format_return'] == 7

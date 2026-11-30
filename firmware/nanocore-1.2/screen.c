@@ -396,12 +396,63 @@ uint32_t nc_hc_ui_tick(void)
     return wait;
 }
 
+/* ---- MIDI uit: de sequencer als drumcomputer op kanaal 10 ----
+ * De audiotaak zet elke stap in een ring in de keten (mo_hits/mo_acc); hier, in de taak
+ * enc_poll (elke ~8 ms, gewone taakcontext), gaan ze als noten naar buiten. De native
+ * schrijver per poort komt uit 0x4001851a(poort) (0 = USB, 1 = BLE), net zoals de
+ * native SysEx-verzender 0x4001854c hem gebruikt, onder dezelfde mutex. Note-off volgt
+ * bij de volgende ronde (~8 ms later). */
+#define MIDI_WRITER_FOR 0x4001851au   /* (poort) -> schrijffunctie(buf, len) of 0 */
+#define MIDI_TX_MUTEX   0x30111650u   /* rt_mutex van de verzender */
+#define MIDI_TX_MUTEX_ON 0x3011167cu  /* byte: mutex in gebruik */
+#define RT_MUTEX_TAKE   0x4000c94cu
+#define RT_MUTEX_RELEASE 0x4000ca56u
+typedef void (*MidiWrFn)(const uint8_t *, uint32_t);
+typedef MidiWrFn (*MidiWrForFn)(uint32_t);
+typedef int (*MutexTakeFn)(void *, int32_t);
+typedef int (*MutexRelFn)(void *);
+volatile uint32_t nc_hc_midi_out[3];  /* noten aan, noten uit, rondes met iets te sturen */
+static uint32_t mo_tail;
+static uint8_t mo_off;                /* sporen waarvan de note-off nog moet */
+
+static void midi_send(const uint8_t *b, uint32_t n)
+{
+    MidiWrFn usb = ((MidiWrForFn)MIDI_WRITER_FOR)(0u), ble = ((MidiWrForFn)MIDI_WRITER_FOR)(1u);
+    int lock = *(volatile uint8_t *)MIDI_TX_MUTEX_ON;
+    if (lock) ((MutexTakeFn)RT_MUTEX_TAKE)((void *)MIDI_TX_MUTEX, -1);
+    if (usb) usb(b, n);
+    if (ble && ble != usb) ble(b, n);
+    if (lock) ((MutexRelFn)RT_MUTEX_RELEASE)((void *)MIDI_TX_MUTEX);
+}
+
+static void midi_out_poll(void)
+{
+    const Chain *c = nc_hc_chain();
+    if (!c) return;
+    uint8_t buf[3 * 2 * SEQ_TRACKS]; uint32_t n = 0;
+    for (int k = 0; k < SEQ_TRACKS; k++)                  /* note-off van de vorige ronde */
+        if (mo_off >> k & 1u) { buf[n++] = 0x80 | SEQ_MIDI_CH; buf[n++] = SEQ_GM_NOTE[k]; buf[n++] = 0; nc_hc_midi_out[1]++; }
+    mo_off = 0;
+    uint32_t h = c->mo_head;
+    __asm__ volatile("" ::: "memory");
+    if (h - mo_tail > 16u) mo_tail = h - 16u;             /* te ver achter: de oudste vallen weg */
+    uint8_t hits = 0, acc = 0;
+    for (; mo_tail != h; mo_tail++) { hits |= c->mo_hits[mo_tail % 16u]; acc |= c->mo_acc[mo_tail % 16u]; }
+    for (int k = 0; k < SEQ_TRACKS; k++) if (hits >> k & 1u) {
+        buf[n++] = 0x90 | SEQ_MIDI_CH; buf[n++] = SEQ_GM_NOTE[k];
+        buf[n++] = (acc >> k & 1u) ? SEQ_VEL_ACCENT : SEQ_VEL_NORMAL; nc_hc_midi_out[0]++;
+    }
+    mo_off = hits;
+    if (n) { midi_send(buf, n); nc_hc_midi_out[2]++; }
+}
+
 /* vervangt de native knoppendispatcher in de taak enc_poll. Na de overname lezen wij
  * de encoders en knoppen zelf; alleen de aan/uit-knop gaat, precies zoals native, door
  * naar de (onzichtbare) Livtra-UI, die de pedal uitzet. */
 void nc_hc_enc_dispatch(void)
 {
     if (S.state != ON) { ((VoidFn)ENC_DISPATCH)(); return; }
+    midi_out_poll();
     uint32_t v = ((PwrMsFn)PWR_KEY_MS)() & 0xffffu;
     volatile uint16_t *prev = (volatile uint16_t *)PWR_KEY_PREV;
     if ((*prev | v) & 0xffffu) { ((PwrPostFn)PWR_KEY_POST)(v); nc_hc_pwr[1]++; }
