@@ -31,5 +31,8 @@ int main(int argc, char **argv)
     /* aan/uit-knop ingedrukt: afteltimer halverwege */
     u.bypass = 0; u.block = HCUI_B_909; u.power_pm = 550;
     hcui_render(&u, &fb, &c, 0); save(argv[1], "uitzetten", 320, 240);
+    u.power_pm = 0; u.pmode = 1; u.preset_slot = 3; u.preset_filled = 0x05;
+    hcui_render(&u, &fb, &c, 0); save(argv[1], "presets", 320, 240);
+    u.pmode = 0;
     return 0;
 }

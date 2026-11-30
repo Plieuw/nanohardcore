@@ -208,7 +208,18 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
         for (int i = 0; i < NP; i++) u->def[i] = (uint8_t)hcui_param_get(c, i);
         u->have_def = 1;
     }
-    /* turns: tijdens A+B hoort A bij het slot, niet bij de rij */
+    /* preset screen: A turn = slot; B turn does nothing there */
+    if (u->pmode) {
+        if (now - u->pmode_t >= HCUI_PRESET_IDLE_MS && !u->a_down && !u->b_down) { u->pmode = 0; u->dirty = 1; }
+        else if (da && !u->combo) {
+            int n = (int)u->preset_slot + da;
+            while (n < 1) n += CHAIN_PRESET_SLOTS;
+            while (n > CHAIN_PRESET_SLOTS) n -= CHAIN_PRESET_SLOTS;
+            u->preset_slot = (uint8_t)n; u->pmode_t = now; u->dirty = 1;
+        }
+        da = 0; db = 0;
+    }
+    /* turns */
     if (da && !u->combo) { act_a_turn(u, da); u->dirty = 1; }
     if (db && c && !u->combo) {
         int i = sel_param(u);
@@ -222,22 +233,32 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
     if (u->a_down && u->b_down && !u->combo) { u->combo = 1; u->combo_long = 0; u->ab_t0 = now; }
     if (u->combo) {
         if (!u->combo_long && a && b && now - u->ab_t0 >= HCUI_HOLD_MS) {
-            u->combo_long = 1; preset_say(u, now, "BEWAAR SLOT "); u->dirty = 1;
-        }
-        if (u->combo_long && da) {                  /* A draaien: slot kiezen 1..8 */
-            int n = (int)u->preset_slot + da;
-            while (n < 1) n += CHAIN_PRESET_SLOTS;
-            while (n > CHAIN_PRESET_SLOTS) n -= CHAIN_PRESET_SLOTS;
-            u->preset_slot = (uint8_t)n;
-            preset_say(u, now, "BEWAAR SLOT "); u->dirty = 1;
+            u->combo_long = 1; u->dirty = 1;
+            if (!u->pmode) { u->pmode = 1; u->pmode_t = now; }   /* A+B hold: preset screen */
         }
         if (!a) u->a_down = 0;
         if (!b) u->b_down = 0;
         if (!u->a_down && !u->b_down) {             /* both released: combo ends */
-            if (u->combo_long) {                    /* loslaten = bewaren */
-                u->preset_save++; preset_say(u, now, "BEWAAR SLOT ");
-            } else { u->bypass ^= 1; say(u, now, u->bypass ? "BYPASS" : "KETEN AAN"); }
+            if (u->pmode && !u->combo_long) u->pmode = 0;        /* A+B on the preset screen: back */
+            else if (!u->combo_long) { u->bypass ^= 1; say(u, now, u->bypass ? "BYPASS" : "KETEN AAN"); }
             u->combo = 0; u->dirty = 1;
+        }
+        return;
+    }
+    if (u->pmode) {                                 /* A press = load, B press = save, A hold = back */
+        if (u->a_down) {
+            if (!u->a_long && now - u->a_t0 >= HCUI_HOLD_MS) { u->a_long = 1; u->pmode = 0; u->dirty = 1; }
+            if (!a) {
+                u->a_down = 0;
+                if (!u->a_long) { u->preset_load++; preset_say(u, now, "LADEN "); u->pmode = 0; u->dirty = 1; }
+            }
+        }
+        if (u->b_down) {
+            if (!u->b_long && now - u->b_t0 >= HCUI_HOLD_MS) u->b_long = 1;
+            if (!b) {
+                u->b_down = 0;
+                if (!u->b_long) { u->preset_save++; preset_say(u, now, "BEWAREN "); u->pmode = 0; u->dirty = 1; }
+            }
         }
         return;
     }
@@ -271,6 +292,7 @@ uint32_t hcui_signature(const HcUi *u, const Chain *c, uint32_t now)
 #define MIX(x) (h = (h ^ (uint32_t)(x)) * 16777619u)
     MIX(u->screen); MIX(u->block); MIX(u->page); MIX(u->row); MIX(u->bypass);
     MIX(c != 0); MIX(u->msg && now < u->msg_until); MIX((uintptr_t)u->msg); MIX(u->cpu_pm); MIX(u->power_pm / 25u);
+    MIX(u->pmode); MIX(u->preset_slot); MIX(u->preset_filled);
     if (c) {
         MIX(c->trig_count != u->trig_seen || now < u->trig_flash_until);
         for (int i = 0; i < NP; i++) MIX(hcui_param_get(c, i));
@@ -325,14 +347,10 @@ static void icon(VecFb *fb, int blk, float x, float y, float w, float h, VecColo
 
 /* Serum-geïnspireerde vector-knop. De schaal blijft een 270-gradenboog;
  * alle punten zijn vaste vectorcoördinaten: geen libm of runtime-trig. */
-static const float KN_X[19] = {
-    -.7071f,-.5f,-.2588f,0.f,.2588f,.5f,.7071f,.8660f,.9659f,1.f,
-    .9659f,.8660f,.7071f,.5f,.2588f,0.f,-.2588f,-.5f,-.7071f
-};
-static const float KN_Y[19] = {
-    -.7071f,-.8660f,-.9659f,-1.f,-.9659f,-.8660f,-.7071f,-.5f,-.2588f,0.f,
-    .2588f,.5f,.7071f,.8660f,.9659f,1.f,.9659f,.8660f,.7071f
-};
+/* 270-graden schaal zoals een echte knop: begint linksonder (7:30), midden boven (12:00,
+ * exact 0 bij bipolair), eindigt rechtsonder (4:30); stappen van 15 graden, y omlaag */
+static const float KN_X[19] = { -.7071f,-.8660f,-.9659f,-1.0000f,-.9659f,-.8660f,-.7071f,-.5000f,-.2588f,.0000f,.2588f,.5000f,.7071f,.8660f,.9659f,1.0000f,.9659f,.8660f,.7071f };
+static const float KN_Y[19] = { .7071f,.5000f,.2588f,.0000f,-.2588f,-.5000f,-.7071f,-.8660f,-.9659f,-1.0000f,-.9659f,-.8660f,-.7071f,-.5000f,-.2588f,.0000f,.2588f,.5000f,.7071f };
 static void arc(VecFb *fb, float x, float y, float r, int a, int b, VecColor c, float I)
 {
     if (a < 0) a = 0;
@@ -342,18 +360,20 @@ static void arc(VecFb *fb, float x, float y, float r, int a, int b, VecColor c, 
                  x + KN_X[k] * r, y + KN_Y[k] * r, c, I);
 }
 static void knob(VecFb *fb, float x, float y, float r, int v, int selected,
-                 VecColor c, int mod, int mod_negative)
+                 VecColor c, int mod, int mod_negative, int bipolar)
 {
-    VecColor face = { 34, 37, 43 }, edge = { 105, 110, 119 };
-    arc(fb, x, y, r + 2.f, 0, 18, edge, .65f);
-    arc(fb, x, y, r + 2.f, 0, 18, DIM, .45f);
-    /* 270 graden schaal met een heldere waarde-arc */
-    arc(fb, x, y, r + 2.f, 0, 18, DIM, .55f);
-    int end = (v * 18 + 63) / 127;
-    if (end > 0) arc(fb, x, y, r + 2.f, 0, end, c, selected ? 1.15f : .8f);
-    /* modulatie-ring: Sherman-envelope beweegt vanaf de actuele filterstand */
+    /* 270 graden schaal: de heldere waarde-arc, de rest van de schaal gedimd (elk stuk
+     * maar één keer getekend: het scherm kost per lijn) */
+    int end = (v * 18 + 63) / 127, lo = bipolar ? (end < 9 ? end : 9) : 0, hi = bipolar ? (end > 9 ? end : 9) : end;
+    float I = selected ? 1.15f : .8f;
+    arc(fb, x, y, r + 2.f, 0, lo, DIM, .6f);
+    arc(fb, x, y, r + 2.f, lo, hi, c, I);
+    arc(fb, x, y, r + 2.f, hi, 18, DIM, .6f);
+    /* modulatie-ring: zoals de ADSR>F-wet (dsp/sherman.c) een fractie van wat er vanaf de
+     * filterstand over is: +max reikt tot de bovenkant, -max tot de onderkant */
     if (mod > 0) {
-        int span = (mod * 8 + 31) / 63;
+        int room = mod_negative ? end : 18 - end;
+        int span = (mod * room + 31) / 63;
         int a = end, b = end + (mod_negative ? -span : span);
         if (b < 0) b = 0;
         if (b > 18) b = 18;
@@ -363,13 +383,8 @@ static void knob(VecFb *fb, float x, float y, float r, int v, int selected,
                  x + KN_X[b] * (r + 7.f), y + KN_Y[b] * (r + 7.f),
                  (VecColor){ 92, 178, 255 }, 1.f);
     }
-    /* open midden en wijzer */
-    for (int k = 0; k < 18; k++)
-        vec_line(fb, x + KN_X[k] * r * .78f, y + KN_Y[k] * r * .78f,
-                 x + KN_X[k+1] * r * .78f, y + KN_Y[k+1] * r * .78f, face, .55f);
+    /* wijzer */
     vec_line(fb, x, y, x + KN_X[end] * (r - 5.f), y + KN_Y[end] * (r - 5.f), c, 1.f);
-    vec_line(fb, x - 2.f, y, x + 2.f, y, edge, .5f);
-    vec_line(fb, x, y - 2.f, x, y + 2.f, edge, .5f);
     if (selected) {
         vec_line(fb, x - 3.f, y + r + 10.f, x + 3.f, y + r + 10.f, c, 1.f);
     }
@@ -470,22 +485,19 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             vec_text(fb, cx - nw * .5f, cy - rad - 12.f, 7.f, 0.f, P[pi].label,
                      selected ? TXT : MUTED, I, 0);
             int mod = 0, modneg = 0;
-            if (u->block == HCUI_B_SHERMAN && (pi == 9 || pi == 14)) {
+            if (u->block == HCUI_B_SHERMAN && (pi == 9 || (pi == 14 && !c->sh.harm))) {   /* HARMONICS: F2 volgt F1 */
                 int envpi = pi == 9 ? 10 : 15;
                 int env = hcui_param_get(c, envpi) - 64;
                 modneg = env < 0; mod = env < 0 ? -env : env;
             }
-            int v = is_switch(pi) ? hcui_param_get(c, pi) : hcui_param_get(c, pi);
+            int v = hcui_param_get(c, pi);
             if (is_switch(pi)) v = v ? 127 : 0;
-            knob(fb, cx, cy + 2.f, rad, v, selected, bk->color, mod, modneg);
-            text_r(fb, cx + cellw * .5f - 3.f, cy + rad + 13.f, 8.f, val,
-                   selected ? TXT : MUTED, I);
-            if (u->block == HCUI_B_SHERMAN && (pi == 9 || pi == 14) && mod) {
-                vec_line(fb, cx - 10.f, cy + rad + 22.f, cx - 5.f, cy + rad + 22.f,
-                         (VecColor){ 92, 178, 255 }, 1.f);
-                vec_text(fb, cx - 3.f, cy + rad + 19.f, 5.f, 0.f, "ENV", 
+            knob(fb, cx, cy + 2.f, rad, v, selected, bk->color, mod, modneg, P[pi].kind == K_PM);
+            float vw = vec_text_width(val, 8.f);
+            vec_text(fb, cx - vw * .5f, cy + rad + 13.f, 8.f, 0.f, val, selected ? TXT : MUTED, I, 0);
+            if (mod)                           /* legenda van de blauwe ring, links in de cel */
+                vec_text(fb, 10.f + cellw * (float)col + 4.f, cy + rad + 14.f, 5.f, 0.f, "ENV",
                          (VecColor){ 92, 178, 255 }, .8f, 0);
-            }
         }
         /* page dots */
         for (int k = 0; k < bk->npages; k++) {
@@ -505,6 +517,30 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         rect(fb, mx - 10.f, my - 8.f, mw + 20.f, mh + 16.f, TXT, .9f);
         vec_text(fb, mx, my, mh, 0.f, u->msg, TXT, 1.f, 0);
         anim = 1;
+    }
+    if (u->pmode) {
+        /* preset screen: 8 slots, the chosen one big; filled slots solid */
+        static const VecColor PC = { 232, 230, 225 };
+        float bx = 24.f, bw = W - 48.f, bh = 132.f, by = (H - bh) * .5f;
+        vec_clear_rect(fb, (int)bx - 4, (int)by - 4, (int)bw + 8, (int)bh + 8);
+        rect(fb, bx, by, bw, bh, PC, 1.f);
+        vec_text(fb, bx + 10.f, by + 10.f, 9.f, 0.f, "PRESET", PC, 1.f, 0);
+        char num[4]; num[0] = (char)('0' + u->preset_slot % 10u); num[1] = 0;
+        text_r(fb, bx + bw - 10.f, by + 8.f, 22.f, num, PC, 1.f);
+        int full = (u->preset_filled >> (u->preset_slot - 1u)) & 1u;
+        vec_text(fb, bx + 10.f, by + 24.f, 6.f, 0.f, full ? "BEZET" : "LEEG", MUTED, .9f, 0);
+        float sw = (bw - 20.f) / (float)CHAIN_PRESET_SLOTS;
+        for (int k = 0; k < CHAIN_PRESET_SLOTS; k++) {
+            float x0 = bx + 10.f + sw * (float)k + 2.f, x1 = x0 + sw - 4.f, y0 = by + 44.f;
+            int sel = k + 1 == u->preset_slot, f = (u->preset_filled >> k) & 1;
+            rect(fb, x0, y0, x1 - x0, 14.f, sel ? PC : DIM, sel ? 1.f : .7f);
+            if (f) for (float yy = y0 + 3.f; yy <= y0 + 11.f; yy += 2.f) vec_line(fb, x0 + 3.f, yy, x1 - 3.f, yy, sel ? PC : MUTED, .8f);
+        }
+        vec_text(fb, bx + 10.f, by + 72.f, 7.f, 0.f, "A DRAAIEN: SLOT", MUTED, .9f, 0);
+        vec_text(fb, bx + 10.f, by + 84.f, 7.f, 0.f, "A DRUK: LADEN", PC, 1.f, 0);
+        vec_text(fb, bx + 10.f, by + 96.f, 7.f, 0.f, "B DRUK: BEWAREN", PC, 1.f, 0);
+        vec_text(fb, bx + 10.f, by + 108.f, 7.f, 0.f, "A LANG: TERUG", MUTED, .9f, 0);
+        vec_text(fb, bx + 10.f, by + 120.f, 5.f, 0.f, "WEG NA UITZETTEN", MUTED, .7f, 0);
     }
     if (u->power_pm) {
         /* power-off hold timer, like the original: fills from 0.2 s to 1.5 s of holding */

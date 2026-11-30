@@ -12,6 +12,7 @@
 #include "../dsp/chain.h"
 
 #define HCUI_HOLD_MS 600u        /* long press */
+#define HCUI_PRESET_IDLE_MS 8000u   /* preset screen closes by itself after this */
 #define HCUI_MAX_OUT 16
 
 enum { HCUI_HOME = 0, HCUI_BLOCK = 1 };
@@ -31,11 +32,14 @@ typedef struct {
     uint16_t cpu_pm;             /* audio load in per mille, set by the firmware (0 = hide) */
     uint16_t power_pm;           /* power key hold progress in per mille, set by the firmware
                                     (0 = hide, 1000 = the pedal switches off) */
-    /* fase C: presets. A+B long saves the current state into preset_slot (1..8); turning A
-     * during that hold picks the slot. preset_save counts confirmations: the firmware turns
-     * it into a request and the audio task executes it between two blocks. */
-    uint8_t preset_slot, preset_save;
-    char preset_msg[20];         /* "BEWAAR SLOT n" */
+    /* fase C: presets. A+B hold opens the preset screen: A turn = slot 1..8, A press =
+     * load, B press = save, A hold / A+B / 8 s idle = back without doing anything.
+     * preset_save / preset_load count confirmations: the firmware turns them into requests
+     * that the audio task executes between two blocks. preset_filled (bit n-1 = slot n
+     * holds a preset) is set by the firmware. */
+    uint8_t pmode, preset_slot, preset_save, preset_load, preset_filled;
+    uint32_t pmode_t;
+    char preset_msg[20];
 } HcUi;
 
 typedef struct {

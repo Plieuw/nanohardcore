@@ -291,12 +291,17 @@ de afteltimer is 0 / 461 / 1000 / 0 promille bij 150 / 800 / 1600 / 0 ms.
     60 ms na elkaar). Geen fijn-stand meer om te onthouden;
   - B kort = schakelaar omzetten (op een draaiknop doet hij niets), B lang = beginwaarde
     (bipolair exact 0);
-  - A+B kort = bypass (5 ms ramp), A+B lang = presets (fase C).
+  - A+B kort = bypass (5 ms ramp), A+B lang = presetscherm (fase C, zie daar).
+- Parameterpagina's (sinds beta10, #45): vector-draaiknoppen met een 270°-schaal
+  (linksonder → boven → rechtsonder), 4 kolommen liggend en 2 staand. Bipolaire knoppen
+  tekenen hun arc vanaf het midden. FREQ 1/2 krijgen een blauwe ring (ENV) die laat zien
+  tot waar de envelope het filter brengt, volgens dezelfde wet als de DSP (fractie van
+  wat er vanaf FREQ over is); in HARMONICS niet op FREQ 2 (die volgt F1).
 - Waarden komen altijd uit de draaiende keten. Wijzigingen gaan als CC via een eigen
   ring naar de audiotaak.
 - Er wordt alleen opnieuw getekend als het beeld verandert (handtekening over de
   toestand en de zichtbare waarden).
-- Voorbeelden: `docs/img/ui-home.png`, `ui-mackie.png`, `ui-portret.png`, `ui-uitzetten.png`, of `make ui`.
+- Voorbeelden: `docs/img/ui-home.png`, `ui-sherman-f1.png`, `ui-mackie.png`, `ui-presets.png`, `ui-portret.png`, `ui-uitzetten.png`, of `make ui`.
 
 **Emulatie** (`emulate.py` §7, echte gepatchte image; aicfb-ioctl's, pinnen en de
 native LVGL/knop-functies onderschept):
@@ -440,7 +445,16 @@ beschadigen. Veilige opties:
   uitzetten leeg is, mag het gedocumenteerde MIDI-gedrag niet veranderen. De vlag gaat pas
   aan samen met opslaan naar de flash.
 - `screen.c` meldt `PRESET BEWAARD n`, `PRESET GELADEN n` of `PRESET LEEG`.
-- **A+B lang** opent de RAM-bewaarfunctie: draai A om slot 1…8 te kiezen en laat de combinatie los om op te slaan. Dit schrijft niet naar flash; de bank verdwijnt na uitschakelen.
+- **A+B lang** opent het presetscherm: A draaien = slot 1…8 (gevulde slots zijn gearceerd), **A kort = laden**, **B kort = bewaren**, A lang, A+B of 8 s niets = terug zonder iets te doen. Een preset is de hele klank: wat nooit is aangeraakt, gaat mee als de waarde die de UI toont. Dit schrijft niet naar flash; de bank verdwijnt na uitschakelen.
+  (Eerste opzet in #46: loslaten = bewaren, zonder annuleren en zonder laden op de pedal.
+  Bij de review vervangen: met de PC-overname standaard uit kon een bewaard slot anders
+  nergens worden teruggeladen.)
+- `preset_apply` vult bij bewaren de CC's die nooit zijn gezet (`0xff`) aan met
+  `hcui_param_get`, zodat laden álle UI-parameters terugzet en niet alleen wat sinds het
+  aanzetten is veranderd. `nc_hc_preset_filled` (bitmasker) gaat naar het presetscherm.
+- `emulate.py` (fase C): TUNE 100 bewaren in slot 2, TUNE 10 + DECAY 5, slot 2 laden →
+  TUNE 100 en DECAY weer de beginwaarde; leeg slot → "PRESET LEEG"; blok met bewaren/laden
+  37 % belasting, geen fout.
 - **Opslaan (persistent) is nog niet gebouwd, en dat is een bewuste stop.** De enige veilige
   plek is een Livtra-presetplek via de native schrijver `0x4003785a` (journaal, CRC en
   wisserbeheer doen dan mee, en het preset blijft in de Livtra-editor geldig), maar de
@@ -448,8 +462,7 @@ beschadigen. Veilige opties:
   kan de presets van de gebruiker beschadigen.
   Wat nodig is: één `P R E`-dump van de pedal (`install/spl.html`, alleen lezen) om te zien
   welke plekken vrij zijn en hoe een effectslot zijn parameters bewaart. Daarna: de
-  HARDCORE-waarden in een eigen presetplek zetten en de native opslagroute gebruiken. Ook
-  een presetkiezer met de knoppen op de pedal (A+B lang) wacht daarop.
+  HARDCORE-waarden in een eigen presetplek zetten en de native opslagroute gebruiken.
 
 ## Fase D (alleen na bewijs)
 

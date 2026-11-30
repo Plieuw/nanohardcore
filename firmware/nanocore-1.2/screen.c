@@ -100,7 +100,7 @@ typedef int (*ReadFn)(void *, uint32_t, void *, uint32_t);
 typedef void (*SendFn)(int, int, const void *, uint32_t);
 extern volatile uint32_t nc_hc_spl_req, nc_hc_spl_which;
 /* fase C: presets (adapter.c) */
-extern volatile uint32_t nc_hc_preset_done, nc_hc_preset_slot_now, nc_hc_preset_state;
+extern volatile uint32_t nc_hc_preset_done, nc_hc_preset_slot_now, nc_hc_preset_state, nc_hc_preset_filled;
 /* wachtrij voor een preset-aanvraag: op 1 = bewaren, 2 = laden (adapter.c, preset_apply) */
 extern volatile uint32_t nc_hc_preset_req, nc_hc_preset_op, nc_hc_preset_slot;
 /* toestand, offset, totaal, blokken, crc32 van alles, aanvragen afgehandeld */
@@ -162,7 +162,8 @@ typedef struct {                        /* Luban-Lite aicfb_screeninfo (zoals 0x
 
 enum { WAIT = 0, ON = 1, FAULT = 2 };
 static struct {
-    uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown, preset_shown, preset_req;
+    uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown, preset_shown;
+    uint8_t preset_save, preset_load;   /* laatst doorgegeven tellers van de UI */
     char msg[32], spl_msg[28], preset_msg[28];
     void *handle;
     uint8_t *disp;                      /* het native LVGL-display (stilgelegd) */
@@ -323,15 +324,19 @@ uint32_t nc_hc_ui_tick(void)
     const Chain *c = nc_hc_chain();
     hcui_input(&S.ui, c, now, da, db, a, b, &out);
     for (int k = 0; k < out.n; k++) nc_hc_ui_cc(out.cc[k], out.val[k]);
-    /* fase C: A+B lang in de UI = bewaren. De aanvraag gaat via dezelfde wachtrij als de
-     * PC-recall: wij zetten alleen op/verzoek, preset_apply voert het uit in de audiotaak
-     * tussen twee blokken, dus nooit midden in een sample. */
-    if (S.preset_req != S.ui.preset_save) {
-        S.preset_req = S.ui.preset_save;
-        nc_hc_preset_op = 1u;
+    /* fase C: het presetscherm (A+B lang) bewaart (B) of laadt (A). De aanvraag gaat via
+     * dezelfde wachtrij als de PC-recall: wij zetten alleen op/slot/verzoek, preset_apply
+     * voert het uit in de audiotaak tussen twee blokken, dus nooit midden in een sample.
+     * Eén aanvraag per tick; de UI doet er per druk maar één. */
+    if (S.preset_save != S.ui.preset_save || S.preset_load != S.ui.preset_load) {
+        int save = S.preset_save != S.ui.preset_save;
+        S.preset_save = S.ui.preset_save; S.preset_load = S.ui.preset_load;
+        nc_hc_preset_op = save ? 1u : 2u;
         nc_hc_preset_slot = (uint32_t)(S.ui.preset_slot ? S.ui.preset_slot - 1u : 0u);
+        __asm__ volatile("" ::: "memory");
         nc_hc_preset_req++;
     }
+    S.ui.preset_filled = (uint8_t)nc_hc_preset_filled;
     nc_hc_bypass = S.ui.bypass;
     nc_hc_screen[8] = S.ui.screen; nc_hc_screen[9] = S.ui.block;
     if (nc_octave_fault && S.ui.msg != S.msg) {

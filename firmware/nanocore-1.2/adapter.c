@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "../../dsp/chain.h"
+#include "../../ui/hcui.h"
 
 /* ---- libc-minimum voor door de compiler gegenereerde aanroepen ---- */
 void *memset(void *d, int c, size_t n) { unsigned char *p = d; while (n--) *p++ = (unsigned char)c; return d; }
@@ -133,6 +134,7 @@ volatile uint32_t nc_hc_preset_req, nc_hc_preset_op, nc_hc_preset_slot;
 volatile uint32_t nc_hc_preset_done;      /* teller na uitvoeren */
 volatile uint32_t nc_hc_preset_slot_now;  /* laatst bewaarde/geladen slot (1..8) */
 volatile uint32_t nc_hc_preset_state;     /* 1 = bewaard, 2 = geladen, 3 = leeg/ongeldig */
+volatile uint32_t nc_hc_preset_filled;    /* bit n-1 = slot n bevat een preset */
 
 /* fase C: de bank is RAM-only tot opslaan naar de flash bestaat. Daarom staat de
  * PC-overname standaard UIT: een presetwissel die na uitzetten niets meer onthoudt, mag
@@ -207,7 +209,17 @@ static void preset_apply(State *s)
     if (req == done) return;
     uint32_t op = nc_hc_preset_op, slot = nc_hc_preset_slot % CHAIN_PRESET_SLOTS;
     int ok = 0;
-    if (op == 1u) ok = chain_preset_save(&s->chain, s->preset[slot]) == CHAIN_PRESET_BYTES;
+    if (op == 1u) {
+        uint8_t *p = s->preset[slot];
+        ok = chain_preset_save(&s->chain, p) == CHAIN_PRESET_BYTES;
+        /* een preset is de hele klank: wat nooit via een CC is gezet (nog de beginwaarde)
+         * komt er als de CC-waarde in die de UI toont, zodat laden ook die terugzet */
+        for (int i = 0; ok && i < hcui_param_count(); i++) {
+            int cc = hcui_param_cc(i);
+            if (cc >= 0 && cc < CHAIN_CC_N && p[2 + cc] == 0xff) p[2 + cc] = (uint8_t)hcui_param_get(&s->chain, i);
+        }
+        if (ok) nc_hc_preset_filled |= 1u << slot;
+    }
     else if (op == 2u) ok = chain_preset_load(&s->chain, s->preset[slot], CHAIN_PRESET_BYTES) == 0;
     nc_hc_preset_state = ok ? op : 3u;
     nc_hc_preset_slot_now = slot + 1u;
