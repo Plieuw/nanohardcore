@@ -20,6 +20,9 @@
  *            goes through Sherman + Mackie)
  *   Chain  : 114 trigger sensitivity 115 hold-off 116 thru 117 out level
  *            118 Sherman -> Mackie line level 119 auto level
+ *   Seq    : 32-39 LENGTH, 40-47 HITS, 48-55 ROTATION, 56-63 ACCENTS (track 1..8),
+ *            70 input = clock, 71 MIDI clock, 72 input triggers the BD (seq.h);
+ *            MIDI realtime F8 clock / FA start / FB continue / FC stop
  */
 #include "chain.h"
 #define CHAIN_IN_MAX 4.f   /* CAL: input clamp, 12 dB above full scale (1.0) */
@@ -55,24 +58,67 @@ void chain_init(Chain *c, float fs)
     c->a_fast = mx_rc_coef(0.001f, 1.f / fs);
     c->a_slow = mx_rc_coef(0.030f, 1.f / fs);
     for (int i = 0; i < CHAIN_CC_N; i++) c->cc[i] = 0xff;   /* nothing set over MIDI yet */
+    seq_init(&c->seq, (uint32_t)fs);
+    c->ic_high = c->ic_on = c->ic_sq = c->ic_votes = c->ic_nvotes = 0; c->ic_n = c->ic_tpk = 0; c->ic_peak = 0.f; c->ic_sq_age = 0xffffffu;
 }
 
 static float cc01(uint8_t v) { return (float)v * (1.f / 127.f); }
 static float ccpm(uint8_t v) { return ((float)v - 64.f) * (1.f / 63.f); }
 
+/* a BD hit from MIDI, the input or the sequencer: 909 + Sherman gate */
+static void bd_hit(Chain *c, float acc)
+{
+    bd909_trigger(&c->bd, acc);
+    sherman_gate(&c->sh, 1);
+    c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs);
+    c->bd_count++;
+}
+
+/* sequencer hits: track 1 = BD (the other voices come with the 909 kit) */
+static void seq_play(Chain *c, uint8_t hits, uint8_t acc)
+{
+    if (!(hits & 1u)) return;
+    float a = (acc & 1u) ? SEQ_ACC_BASE + (1.f - SEQ_ACC_BASE) * c->k_acc_amt : SEQ_ACC_BASE;
+    if (c->mode != 1) bd_hit(c, a);
+}
+
 void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
 {
     uint8_t type = st & 0xF0;
+    if (st >= 0xF8) {                              /* MIDI realtime: clock / start / stop */
+        uint8_t h = 0, a = 0;
+        if (seq_realtime(&c->seq, st, &h, &a)) seq_play(c, h, a);
+        return;
+    }
     if (type == 0x90 && d2 > 0) {                  /* note-on: trigger + gate */
-        bd909_trigger(&c->bd, (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt);
-        sherman_gate(&c->sh, 1);
-        c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); c->notes++;
-        c->trig_count++;
+        bd_hit(c, (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt);
+        c->notes++; c->trig_count++;
         return;
     }
     if (type == 0x80 || (type == 0x90 && d2 == 0)) { if (c->notes > 0) c->notes--; return; }
     if (type != 0xB0) return;
     if (d1 >= 120) return;                         /* channel-mode messages: not parameters */
+    if (d1 >= SEQ_CC_LEN && d1 < SEQ_CC_ACC + SEQ_TRACKS) {   /* sequencer track parameters */
+        SeqTrack *t = &c->seq.t[(d1 - SEQ_CC_LEN) % SEQ_TRACKS];
+        int f = (d1 - SEQ_CC_LEN) / SEQ_TRACKS;
+        if (f == 0) t->len = d2 ? d2 : 1; else if (f == 1) t->hits = d2; else if (f == 2) t->rot = d2; else t->acc = d2;
+        seq_build_track(t);
+        c->cc[d1] = d2;
+        return;
+    }
+    if (d1 == SEQ_CC_RESET) { seq_reset(&c->seq); c->seq.sub_left = 0; return; }
+    if (d1 >= SEQ_CC_CLK_IN && d1 <= SEQ_CC_IN_MODE) {
+        uint8_t on = d2 >= 64;
+        if (d1 == SEQ_CC_CLK_IN) { c->seq.clk_in = on; if (!on) c->seq.sub_left = 0; }
+        else if (d1 == SEQ_CC_CLK_MIDI) c->seq.clk_midi = on;
+        else if (d1 == SEQ_CC_IN_BD) c->seq.in_bd = on;
+        else {
+            c->seq.in_mode = (uint8_t)(d2 < 26 ? SEQ_IN_AUTO : d2 < 52 ? SEQ_IN_PULS : d2 < 78 ? SEQ_IN_PULS24 : d2 < 104 ? SEQ_IN_AUDIO1 : SEQ_IN_AUDIO4);
+            c->seq.sub_left = 0; c->seq.puls_cnt = 0;
+        }
+        c->cc[d1] = d2;
+        return;
+    }
     float v = cc01(d2);
     BD909 *b = &c->bd; Sherman *s = &c->sh; Mackie *m = &c->mk;
     switch (d1) {
@@ -145,6 +191,60 @@ int chain_preset_load(Chain *c, const uint8_t *in, uint32_t n)
     return 0;
 }
 
+/* ---- input classifier for the sequencer clock (seq.h, AUTO) ----
+ * Every rising edge through the trigger threshold starts an event. A square wave (clock
+ * or trigger out) reaches its peak right on the edge; a drum sound keeps rising for a
+ * while. 0.5 ms after the edge the event is called square or audio; when it ends (falls
+ * under the threshold - 6 dB, or after 20 ms) a square event is voted clock (stayed high
+ * >= 20 ms or >= a quarter of its period; without a period yet: >= 8 ms) or trigger
+ * (short). Until the first vote, a square event moves the sequencer right away but its
+ * BD waits for the end of the pulse: a trigger then plays (a pulse width late, ~2 ms),
+ * a clock never does. */
+#define IC_PEAK_MS   0.4f    /* square: the peak comes within this time of the edge   */
+#define IC_DECIDE_MS 0.5f    /* square or audio is decided here                       */
+#define IC_END_MS    20.f    /* a square event this long is a clock                   */
+static int ic_kind_vote(const Chain *c)
+{
+    if (!c->ic_nvotes) return SEQ_KIND_TRIG;
+    int n = c->ic_nvotes < 4 ? c->ic_nvotes : 4, ones = 0;
+    for (int k = 0; k < n; k++) ones += c->ic_votes >> k & 1;
+    return 2 * ones > n ? SEQ_KIND_CLOCK : 2 * ones < n ? SEQ_KIND_TRIG : ((c->ic_votes & 1) ? SEQ_KIND_CLOCK : SEQ_KIND_TRIG);
+}
+/* one sample; returns 1 when a square event is to be handled now (*kind = clock/trigger) */
+static int ic_tick(Chain *c, float x, int *kind)
+{
+    float p = x > 0.f ? x * x : 0.f;
+    if (c->ic_sq_age < 0xffffffu) c->ic_sq_age++;
+    const uint32_t decide = (uint32_t)(IC_DECIDE_MS * 1e-3f * c->fs), endn = (uint32_t)(IC_END_MS * 1e-3f * c->fs);
+    int now = 0;
+    if (!c->ic_high && p > c->thr_p) {                  /* rising edge: a new event */
+        c->ic_high = 1; c->ic_on = 1; c->ic_n = 0; c->ic_tpk = 0; c->ic_peak = x; c->ic_sq = 0;
+        return 0;
+    }
+    if (!c->ic_on) { if (c->ic_high && p < c->thr_p * 0.25f) c->ic_high = 0; return 0; }
+    c->ic_n++;
+    if (x > c->ic_peak) { c->ic_peak = x; c->ic_tpk = c->ic_n; }
+    if (c->ic_n == decide) {
+        c->ic_sq = c->ic_tpk <= (uint32_t)(IC_PEAK_MS * 1e-3f * c->fs);
+        if (c->ic_sq) { *kind = ic_kind_vote(c); now = 1; c->ic_sq_age = 0; c->ic_pending = !c->ic_nvotes; }
+    }
+    int fall = c->ic_high && p < c->thr_p * 0.25f;
+    if (fall) c->ic_high = 0;
+    if ((fall && c->ic_n > decide) || c->ic_n >= endn) {                 /* event over */
+        if (c->ic_sq) {
+            uint32_t per = c->seq.per[0];
+            int clock = c->ic_n >= endn || (per ? c->ic_n * 4u >= per : c->ic_n >= (uint32_t)(0.008f * c->fs));
+            if (c->ic_pending && !clock) *kind = SEQ_KIND_TRIG, now = 2;    /* the first trigger's BD */
+            c->ic_pending = 0;
+            c->ic_votes = (uint8_t)((c->ic_votes << 1) | (clock ? 1u : 0u));
+            if (c->ic_nvotes < 4) c->ic_nvotes++;
+            c->seq.kind = (uint8_t)ic_kind_vote(c);
+        } else c->seq.kind = SEQ_KIND_AUDIO;
+        c->ic_on = 0;
+    }
+    return now;
+}
+
 /* transient detector (power-ratio onset): returns accent 0..1 when a hit fires, else -1.
  * fast = 1 ms power average, slow = 30 ms power average. A steady tone keeps
  * fast/slow below ~2; a new hit pushes it far above RATIO, even over a ringing tail. */
@@ -208,11 +308,46 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
          * good: NaN -> 0, the rest clamped to +-CHAIN_IN_MAX (far above full scale) */
         x = x > -CHAIN_IN_MAX && x < CHAIN_IN_MAX ? x : (x >= CHAIN_IN_MAX ? CHAIN_IN_MAX : (x <= -CHAIN_IN_MAX ? -CHAIN_IN_MAX : 0.f));
         float acc = detect(c, x);
-        if (acc >= 0.f) {                               /* every hit: 909 + gate on */
-            if (c->mode != 1) bd909_trigger(&c->bd, (c->acc_fixed ? 1.f : acc) * c->k_acc_amt);
-            sherman_gate(&c->sh, 1);
-            c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs);
-            c->trig_count++;
+        /* what is on the input: AUTO measures every event, the manual modes fix it */
+        const int im = c->seq.in_mode;
+        const int res = im == SEQ_IN_PULS ? 1 : im == SEQ_IN_PULS24 ? -6 : im == SEQ_IN_AUDIO1 ? 1 : im == SEQ_IN_AUDIO4 ? 4 : 0;
+        int kind = SEQ_KIND_AUDIO, sq = ic_tick(c, x, &kind);
+        const int fixed_puls = im == SEQ_IN_PULS || im == SEQ_IN_PULS24;
+        if (fixed_puls) { kind = SEQ_KIND_CLOCK; sq = c->ic_on && c->ic_n == 0u; }   /* right on the edge */
+        else if (im != SEQ_IN_AUTO) sq = 0;                                         /* AUDIO X1 / X4 */
+        /* a clock or trigger pulse is not a drum sound: no drum-detector hit from it */
+        const int square_in = fixed_puls || (im == SEQ_IN_AUTO && c->ic_sq_age < (uint32_t)(0.005f * c->fs));
+        if (sq) {                                       /* a square event: clock or trigger */
+            uint8_t h = 0, a = 0;
+            const int bd_now = kind == SEQ_KIND_TRIG && (sq == 2 || !c->ic_pending);
+            if (bd_now && c->seq.in_bd) {               /* trigger out: a drum hit, accent from its level */
+                float db = 10.f * 0.30103f * mx_log2(c->ic_peak * c->ic_peak / c->thr_p + 1e-9f);
+                if (c->mode != 1) bd_hit(c, (c->acc_fixed ? 1.f : mx_clamp(db * (1.f / 30.f), 0.f, 1.f)) * c->k_acc_amt);
+                else { sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
+            }
+            if (sq == 1) c->trig_count++;               /* one input event */
+            if (sq == 1 && c->seq.clk_in && seq_input_event(&c->seq, res, &h, &a)) {
+                if (kind == SEQ_KIND_TRIG && c->seq.in_bd) h &= (uint8_t)~1u;   /* no double BD */
+                seq_play(c, h, a);
+            }
+        }
+        if (c->seq.clk_in) {                            /* the 16ths between two events */
+            uint8_t h, a;
+            if (seq_input_tick(&c->seq, &h, &a)) seq_play(c, h, a);
+        }
+        if (square_in) acc = -1.f;
+        if (acc >= 0.f) {                               /* a drum sound: 909 + gate on, and/or a sequencer step */
+            c->trig_count++;                            /* one input event */
+            if (c->seq.in_bd) {
+                if (c->mode != 1) { bd909_trigger(&c->bd, (c->acc_fixed ? 1.f : acc) * c->k_acc_amt); c->bd_count++; }
+                sherman_gate(&c->sh, 1);
+                c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs);
+            }
+            uint8_t h = 0, a = 0;
+            if (c->seq.clk_in && seq_input_event(&c->seq, res, &h, &a)) {
+                if (c->seq.in_bd) h &= (uint8_t)~1u;   /* the kick already played the BD: no double hit */
+                seq_play(c, h, a);
+            }
         } else if (c->gate) {                           /* gate falls when the input does */
             if (c->gate_hold > 0) c->gate_hold--;
             else if (c->notes == 0 && c->fast < c->thr_p * 0.25f) { c->gate = 0; sherman_gate(&c->sh, 0); }

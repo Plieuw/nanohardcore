@@ -1,7 +1,7 @@
 # nanohardcore - host builds, tests and the RV32 (NanoCore ISA) build + emulation
 CC      ?= gcc
 CFLAGS  ?= -O2 -std=gnu99 -Wall -Wextra
-DSP      = dsp/bd909.c dsp/sherman.c dsp/mackie.c dsp/mkcirc.c dsp/chain.c
+DSP      = dsp/bd909.c dsp/sherman.c dsp/mackie.c dsp/mkcirc.c dsp/seq.c dsp/chain.c
 RVFLAGS  = --target=riscv32-unknown-elf -march=rv32imafdc -mabi=ilp32d -O2 -ffreestanding \
            -fno-builtin -nostdlib -msmall-data-limit=0 -fno-pic
 
@@ -34,7 +34,7 @@ test:
 rv: build
 	for f in $(DSP) rv/harness.c; do clang $(RVFLAGS) -c $$f -o build/$$(basename $$f .c).rv.o || exit 1; done
 	ld.lld -Ttext=0x10000 -e _start build/harness.rv.o build/chain.rv.o build/bd909.rv.o \
-	  build/sherman.rv.o build/mackie.rv.o build/mkcirc.rv.o -o rv/test.elf
+	  build/sherman.rv.o build/mackie.rv.o build/mkcirc.rv.o build/seq.rv.o -o rv/test.elf
 	llvm-size rv/test.elf
 	python3 rv/emu.py
 

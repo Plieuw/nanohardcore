@@ -18,15 +18,24 @@ int main(int argc, char **argv)
     static Chain c; chain_init(&c, 48000.f); chain_device_controls(&c, CHAIN_DEV_DEFAULTS);
     VecFb fb = { px, 320, 240, 320, 16 };
     HcUi u; hcui_init(&u); u.block = HCUI_B_909;
+    /* sequencer as it runs: 6 pulses in, track 1 (BD) chosen, then CH chosen */
+    for (int k = 0; k < 6; k++) seq_pulse(&c.seq, 0);
+    hcui_render(&u, &fb, &c, 0); save(argv[1], "seq", 320, 240);
+    u.trk = 6; u.sparam = 1;
+    hcui_render(&u, &fb, &c, 0); save(argv[1], "seq_ch", 320, 240);
+    VecFb pf0 = { px, 240, 320, 240, 16 };
+    u.trk = 0; u.sparam = 0;
+    hcui_render(&u, &pf0, &c, 0); save(argv[1], "portret_seq", 240, 320);
+    u.screen = HCUI_KIT;
     hcui_render(&u, &fb, &c, 0); save(argv[1], "home", 320, 240);
-    static const int np[HCUI_BLOCKS] = { 2, 4, 2 };
+    static const int np[HCUI_BLOCKS] = { 2, 4, 2, 1 };
     for (int b = 0; b < HCUI_BLOCKS; b++) for (int p = 0; p < np[b]; p++) {
         u.screen = HCUI_BLOCK; u.block = (uint8_t)b; u.page = (uint8_t)p; u.row = 1;
         char n[32]; snprintf(n, sizeof n, "blok_%d_%d", b, p);
         hcui_render(&u, &fb, &c, 0); save(argv[1], n, 320, 240);
     }
     VecFb pf = { px, 240, 320, 240, 16 };
-    u.screen = HCUI_HOME; u.block = HCUI_B_SHERMAN; u.bypass = 1;
+    u.screen = HCUI_KIT; u.block = HCUI_B_SHERMAN; u.bypass = 1;
     hcui_render(&u, &pf, &c, 0); save(argv[1], "portret_home", 240, 320);
     /* aan/uit-knop ingedrukt: afteltimer halverwege */
     u.bypass = 0; u.block = HCUI_B_909; u.power_pm = 550;

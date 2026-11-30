@@ -189,6 +189,32 @@ int nc_midi_in(uint32_t port, uint32_t status, uint32_t d1, uint32_t d2, uint32_
     return 1;
 }
 
+/* MIDI realtime (klok F8, start FA, continue FB, stop FC) loopt in de native parser niet
+ * via 0x4002db26 maar direct naar 0x40029a52 (de native klok/tempo). De haak op de aanroep
+ * 0x4002e092 komt hier: wij zetten het bericht voor de sequencer in dezelfde wachtrij
+ * (zelfde MIDI-taak, één schrijver) en geven het daarna altijd door aan de originele code,
+ * zodat de native tempo-sync blijft werken. */
+#define NATIVE_MIDI_RT 0x40029a52u
+typedef void (*MidiRtFn)(uint32_t, uint32_t, uint32_t);
+volatile uint32_t nc_hc_midi_rt_count;
+void nc_midi_rt(uint32_t port, uint32_t status, uint32_t stamp)
+{
+    uint32_t st = status & 0xffu;
+    State *s = g_state;
+    int fx2 = s && s->magic == MAGIC && *(volatile uint8_t *)FX2_SUBTYPE_BYTE == 8;
+    if ((st == 0xf8 || st == 0xfa || st == 0xfb || st == 0xfc) && (fx2 || nc_hc_fase_a_own())) {
+        uint32_t h = midi_head;
+        if (h - midi_tail < MIDI_Q) {
+            MidiEv e = { (uint8_t)st, 0, 0, 0 };
+            midi_q[h % MIDI_Q] = e;
+            __asm__ volatile("" ::: "memory");
+            midi_head = h + 1;
+            nc_hc_midi_rt_count++;
+        } else nc_hc_midi_drop++;
+    }
+    ((MidiRtFn)NATIVE_MIDI_RT)(port, status, stamp);
+}
+
 static void midi_drain(State *s)
 {
     uint32_t t = midi_tail, h = midi_head;
@@ -202,6 +228,14 @@ static void midi_drain(State *s)
 
 /* fase C: één preset per blok, in de audiotaak. 1 = bewaard, 2 = geladen, 3 = leeg of
  * ongeldig slot; preset_state blijft in de firmware staan zodat de UI het kan melden. */
+/* sequencer for the screen/diagnosis: steps, (kind | res << 8), BD hits, input events */
+volatile uint32_t nc_hc_seq[4];
+static void seq_report(const State *s)
+{
+    nc_hc_seq[0] = s->chain.seq.pulses; nc_hc_seq[1] = s->chain.seq.kind | ((uint32_t)(uint8_t)s->chain.seq.res << 8);
+    nc_hc_seq[2] = s->chain.bd_count; nc_hc_seq[3] = s->chain.trig_count;
+}
+
 static void preset_apply(State *s)
 {
     uint32_t req = nc_hc_preset_req, done = nc_hc_preset_done;
@@ -342,6 +376,7 @@ void nc_octave_process(void *family, const float *left, const float *right,
     controls(s, p);
     midi_drain(s);
     preset_apply(s);
+    seq_report(s);
 
     float mono[32], ol[32], or_[32];
     for (uint32_t off = 0; off < frames; off += 32) {
@@ -558,6 +593,7 @@ void nc_hc_dispatch(void *unused, float *in_l, float *in_r, float *out_l, float 
     midi_drain(s);
     ui_drain(s);
     preset_apply(s);
+    seq_report(s);
 
     for (uint32_t off = 0; off < frames; off += 32) {
         uint32_t n = frames - off < 32 ? frames - off : 32;

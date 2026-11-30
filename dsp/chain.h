@@ -18,6 +18,7 @@
 #include "bd909.h"
 #include "sherman.h"
 #include "mackie.h"
+#include "seq.h"
 
 typedef struct {
     float fs;
@@ -29,6 +30,11 @@ typedef struct {
      * trigger level, at least k_gmin long; or while a MIDI note is held */
     int   gate, gate_hold, notes;
     float k_gmin, thr_p;
+    /* input classifier (sequencer clock): comparator, the event being measured, and the
+     * clock-or-trigger vote over the last square events (bit = 1: clock) */
+    uint8_t ic_high, ic_on, ic_sq, ic_votes, ic_nvotes, ic_pending;
+    uint32_t ic_n, ic_tpk, ic_sq_age;   /* ic_sq_age: samples since the last square event */
+    float ic_peak;
     float k_acc_amt; int acc_fixed;
     float k_pan, pan_l, pan_r; int mute; float mute_g;
     /* input mode: 0 = TRIGGER (input fires the 909), 1 = AUDIO (909 bypassed, the input
@@ -45,8 +51,10 @@ typedef struct {
     int   window, holdoff, armed;
     float peak;
     int   dirty;
-    uint32_t trig_count;
+    uint32_t trig_count;      /* input events (drum hit, trigger, clock edge) + MIDI notes: the lamp */
+    uint32_t bd_count;        /* BD hits played, from any source */
     uint8_t cc[CHAIN_CC_N];   /* last CC value per controller, 0xff = never set */
+    Seq   seq;                /* euclidean sequencer (seq.h); track 1 plays the BD */
 } Chain;
 
 void chain_init(Chain *c, float fs);
@@ -74,6 +82,10 @@ int chain_preset_save(const Chain *c, uint8_t *out);
 int chain_preset_load(Chain *c, const uint8_t *in, uint32_t n);
 /* slot for a program change (1..CHAIN_PRESET_SLOTS on CHAIN_PRESET_CHANNEL), -1 = not ours */
 int chain_preset_slot_for_pc(uint8_t channel, uint8_t program);
+
+/* sequencer: normal (not accented) hits play the BD at this accent level; accented ones
+ * at SEQ_ACC_BASE + (1 - SEQ_ACC_BASE) * ACCENT (CC 14), like the 909's accent bus */
+#define SEQ_ACC_BASE 0.45f
 
 /* NanoCore delegated-effect ABI (re-nanocore docs/custom-fx-patch-site.txt) */
 void nc_entry(void *state, const float *in_l, const float *in_r, float *out_l, float *out_r,

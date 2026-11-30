@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DSP = ['dsp/bd909.c', 'dsp/sherman.c', 'dsp/mackie.c', 'dsp/mkcirc.c', 'dsp/chain.c']
+DSP = ['dsp/bd909.c', 'dsp/sherman.c', 'dsp/mackie.c', 'dsp/mkcirc.c', 'dsp/seq.c', 'dsp/chain.c']
 CODE_BASE = 0x400cb880
 FLAGS = ['--target=riscv32-unknown-elf', '-march=rv32imafdc', '-mabi=ilp32d', '-O2',
          '-ffreestanding', '-fno-builtin', '-nostdlib', '-msmall-data-limit=0', '-fno-pic',
@@ -59,6 +59,11 @@ def build_elf(out):
 # Eigen haak (niet in de geteste Octaver-set): native MIDI-berichtfunctie, beide poorten.
 MIDI_HOOK = (0x4002db26, 'efe2fd87')            # jal t0,0x4000c3a4 (register-save-helper)
 
+# MIDI realtime (klok/start/stop) gaat in de parser niet langs 0x4002db26 maar via de
+# aanroep `jal 0x40029a52` op 0x4002e092 (beide poorten): die aanroep gaat naar nc_midi_rt,
+# die het bericht voor de sequencer neemt en daarna de native functie aanroept.
+MIDI_RT_HOOK = (0x4002e092, 'efb01f9c')          # jal 0x40029a52 (native klok/tempo)
+
 def midi_hook(stock, symbols):
     from patch_image import extract_fit
     from octave_hooks import jal
@@ -66,9 +71,16 @@ def midi_hook(stock, symbols):
     address, guard = MIDI_HOOK
     offset = seg['offset'] + address - 0x40000000
     if stock[offset:offset + 4] != bytes.fromhex(guard): raise SystemExit('Onverwachte bytes op de MIDI-haak')
-    return [dict(address=hex(address), offset=offset, expected_hex=guard,
-                 replacement_hex=jal(address, symbols['nc_midi_gate']).hex(),
-                 description='MIDI (USB+BLE): CC/noten naar HARDCORE als dat het FX2-effect is')]
+    out = [dict(address=hex(address), offset=offset, expected_hex=guard,
+                replacement_hex=jal(address, symbols['nc_midi_gate']).hex(),
+                description='MIDI (USB+BLE): CC/noten naar HARDCORE als dat het FX2-effect is')]
+    address, guard = MIDI_RT_HOOK
+    offset = seg['offset'] + address - 0x40000000
+    if stock[offset:offset + 4] != bytes.fromhex(guard): raise SystemExit('Onverwachte bytes op de MIDI-klokhaak')
+    out.append(dict(address=hex(address), offset=offset, expected_hex=guard,
+                    replacement_hex=jal_ra(address, symbols['nc_midi_rt']).hex(),
+                    description='MIDI-klok (USB+BLE): F8/FA/FB/FC ook naar de sequencer, daarna native'))
+    return out
 
 
 # Fase A (docs/eigen-firmware.md): de native effectketen en de versterker/NAM-trap

@@ -52,6 +52,8 @@ USB-MIDI ─┴─> byte-parser 0x4002de1c(poort, buf, len)
 | beslissing + wachtrij | `firmware/nanocore-1.2/adapter.c` (`nc_midi_in`, `midi_drain`) | neemt **alleen** `0x8n`, `0x9n` en `0xBn` over, plus `0xCn` op kanaal 16 als `NC_PRESET_PC_TAKEOVER` aan staat (**standaard uit**, zie §8), **en alleen** als HARDCORE geïnitialiseerd is (`g_state`, magic `HCR1`) en het FX2-slot subtype 8 heeft (byte `0x400b0ec1`). Zet het bericht in een ringbuffer van 64 (één schrijver: MIDI-taak). |
 | toepassen | `nc_octave_process` → `midi_drain` → `chain_midi` | de audiotaak (één lezer) leegt de wachtrij aan het begin van elk blok. De DSP-toestand verandert dus alleen tussen blokken. |
 | DSP-kant | `dsp/chain.c` (`chain_midi`) | CC-tabel (§5), note-on = 909-trigger + gate, note-off telt gehouden noten af. |
+| klok-haak | `build.py` (`MIDI_RT_HOOK`) | realtime-bytes (≥ `0xF8`) gaan in de parser **niet** via `0x4002db26` maar via `jal 0x40029a52` (native klok/tempo) op `0x4002e092`. Die aanroep gaat nu naar `nc_midi_rt` (guard `efb01f9c`). |
+| klok naar de sequencer | `adapter.c` (`nc_midi_rt`) | zet F8/FA/FB/FC in dezelfde wachtrij (zelfde MIDI-taak) zolang HARDCORE actief is, en roept **altijd** daarna de native `0x40029a52(poort, byte, tijd)` aan: de native tempo-sync blijft. `emulate.py` §4c: FA + 24× F8 via de echte parseraanroep → 25 in de wachtrij, 25× native met dezelfde argumenten, 4 stappen; HARDCORE inactief → alleen native. |
 
 **Bewust niet overgenomen** (gaan naar de originele code): programmawissel (`0xCn`) op alle
 kanalen zolang `NC_PRESET_PC_TAKEOVER` uit staat — dat is de standaard, omdat de eigen

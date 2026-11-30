@@ -7,6 +7,7 @@ static Chain C;
 static void apply(const HcUiOut *o) { for (int k = 0; k < o->n; k++) chain_midi(&C, 0xB0, o->cc[k], o->val[k]); }
 static int find(const char *lbl, int cc) { for (int i = 0; i < hcui_param_count(); i++) if (hcui_param_cc(i) == cc && !strcmp(hcui_param_label(i), lbl)) return i; return -1; }
 
+#define BLOCKS_PAGES(b) ((b) == HCUI_B_SHERMAN ? 4 : (b) == HCUI_B_SEQ ? 1 : 2)
 #define STRIDE 336
 static uint16_t B16[STRIDE * 340];
 static uint32_t B32[STRIDE * 340];
@@ -52,7 +53,25 @@ int main(void)
     HcUi u; HcUiOut o; hcui_init(&u); uint32_t t = 0;
 #define STEP(da, db, a, b) do { t += 16; hcui_input(&u, &C, t, da, db, a, b, &o); apply(&o); } while (0)
     STEP(0, 0, 0, 0);
-    /* home: B = trigger sensitivity. Slow turn = 1 per count, a quick turn accelerates */
+    /* home = sequencer: A = track (wraps), A press = next value, B = +/- 1, B press = step 1,
+     * A hold = KLANK and back */
+    int seq_home = u.screen == HCUI_SEQ;
+    STEP(1, 0, 0, 0); int trk1 = u.trk; STEP(-2, 0, 0, 0); int trk_wrap = u.trk; STEP(1, 0, 0, 0);
+    STEP(0, 1, 0, 0); STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 0, 0, 0);
+    STEP(0, 1, 0, 0); STEP(0, 1, 0, 0);                      /* 3 counts on LENGTE: 16 -> 19 */
+    int len19 = seq_len(&C.seq.t[0]) == 19;
+    STEP(0, 0, 1, 0); STEP(0, 0, 0, 0); STEP(0, -1, 0, 0);   /* A press: HITS; B -1: 4 -> 3 */
+    int hits3 = u.sparam == 1 && seq_hits(&C.seq.t[0]) == 3 && C.seq.t[0].hit_mask != 0;
+    for (int k = 0; k < 5; k++) seq_pulse(&C.seq, 0);
+    STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);                      /* B press: every track to step 1 */
+    int reset = C.seq.t[0].pos == 0 && C.seq.t[6].pos == 0;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 0); STEP(0, 0, 0, 0);
+    int to_kit = u.screen == HCUI_KIT;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 0); STEP(0, 0, 0, 0);
+    int back_seq = u.screen == HCUI_SEQ;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 0); STEP(0, 0, 0, 0);   /* to KLANK for what follows */
+    printf("sequi home %d trk %d wrap %d len %d hits %d reset %d kit %d back %d\n", seq_home, trk1, trk_wrap, len19, hits3, reset, to_kit, back_seq);
+    /* KLANK: B = trigger sensitivity. Slow turn = 1 per count, a quick turn accelerates */
     int sn = find("TRIG SENS", 114), sn_0 = hcui_param_get(&C, sn);
     for (int k = 0; k < 5; k++) { STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 0, 0, 0); STEP(0, 1, 0, 0); }
     int slow = hcui_param_get(&C, sn) - sn_0;                /* 5 slow counts (80 ms apart) */
@@ -64,16 +83,18 @@ int main(void)
     for (int k = 0; k < 45; k++) STEP(0, 0, 0, 1);          /* B hold ~0.7 s: back to start value */
     STEP(0, 0, 0, 0); int f1_reset = hcui_param_get(&C, sn) == sn_0;
     STEP(1, 0, 0, 0); int blk1 = u.block;                   /* A turn: next block */
-    STEP(-2, 0, 0, 0); int blk_wrap = u.block;              /* 1 - 2 -> 2 (wraps over 3 blocks) */
+    STEP(-2, 0, 0, 0); int blk_wrap = u.block;              /* 1 - 2 -> 3 (wraps over 4 blocks) */
+    STEP(-1, 0, 0, 0);                                       /* MACKIE */
     STEP(0, 0, 1, 0); STEP(0, 0, 0, 0); int opened = u.screen == HCUI_BLOCK;   /* A press: open MACKIE */
     STEP(1, 0, 0, 0); STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);   /* row 1 = LOW CUT, B press toggles */
     int lc = C.mk.lowcut;
     STEP(0, 0, 1, 0); STEP(0, 0, 0, 0); int page2 = u.page == 1;  /* A press: next page */
-    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 0);          /* A hold: home */
-    STEP(0, 0, 0, 0); int home = u.screen == HCUI_HOME;
+    for (int k = 0; k < 45; k++) STEP(0, 0, 1, 0);          /* A hold: one level up (KLANK) */
+    STEP(0, 0, 0, 0); int home = u.screen == HCUI_KIT;
     STEP(0, 0, 1, 1); STEP(0, 0, 0, 0); int byp = u.bypass; /* A+B press: bypass */
     STEP(0, 0, 1, 1); for (int k = 0; k < 45; k++) STEP(0, 0, 1, 1);
     STEP(0, 0, 0, 0); int byp_after_long = u.bypass;        /* A+B hold: no toggle */
+    u.pmode = 0;                                             /* (that hold opened the preset screen) */
     /* bipolar reset = exact 0: MACKIE strip HI */
     u.screen = HCUI_BLOCK; u.block = HCUI_B_MACKIE; u.page = 0; u.row = 2;
     STEP(0, 9, 0, 0); for (int k = 0; k < 45; k++) STEP(0, 0, 0, 1); STEP(0, 0, 0, 0);
@@ -116,10 +137,12 @@ int main(void)
         hcui_render(&v, &fb, &C, 10); screens++;
         for (int b = 0; b < HCUI_BLOCKS; b++) for (int p = 0; p < 4; p++) {
             v.screen = HCUI_BLOCK; v.block = (uint8_t)b; v.page = (uint8_t)p; v.row = 0;
-            if (p >= (b == HCUI_B_SHERMAN ? 4 : 2)) continue;
+            if (p >= BLOCKS_PAGES(b)) continue;
             hcui_render(&v, &fb, &C, 10); screens++;
         }
-        v.screen = HCUI_HOME; v.page = 0; v.pmode = 1; v.preset_slot = 8; v.preset_filled = 0xa5; v.power_pm = 600;   /* overlays */
+        v.screen = HCUI_SEQ; hcui_render(&v, &fb, &C, 10); screens++;
+        v.trk = 5; v.sparam = 3; hcui_render(&v, &fb, &C, 10); screens++;
+        v.screen = HCUI_KIT; v.page = 0; v.pmode = 1; v.preset_slot = 8; v.preset_filled = 0xa5; v.power_pm = 600;   /* overlays */
         hcui_render(&v, &fb, &C, 10); screens++;
         v.pmode = 0; v.power_pm = 0;
         vec_boot(&fb, 3000); screens++;
