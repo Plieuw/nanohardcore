@@ -44,7 +44,7 @@ void cym909_trigger_ride(CYM909 *c, float accent)
 
 float cym909_tick(CYM909 *c)
 {
-    if (!c->bank) return 0.f;
+    if (!c->bank || c->env == 0.f) return 0.f;                          /* silent: no work */
     float body;
     if (c->is_ride) {
         float sum  = metal_mix6(c->bank) * 0.16f;

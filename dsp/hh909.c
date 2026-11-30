@@ -43,7 +43,7 @@ void hh909_trigger_open(HH909 *h, float accent)
 
 float hh909_tick(HH909 *h)
 {
-    if (!h->bank) return 0.f;
+    if (!h->bank || (h->env_ch == 0.f && h->env_oh == 0.f)) return 0.f;   /* silent: no work */
     float src = metal_mix6(h->bank) * 0.12f
               + metal_xor2(h->bank, 0, 3) * 0.28f
               + metal_xor2(h->bank, 1, 5) * 0.22f

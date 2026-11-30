@@ -206,21 +206,21 @@ De zestienden tussen twee gebeurtenissen volgen op een vierde (of helft) van het
 
 | CC | functie |
 |---|---|
-| 32–39 | LENGTE spoor 1–8 (1…32) |
+| 32–39 | LENGTE spoor 1–8 (1…32); op kanaal 10 zijn 32–63 de kitklanken |
 | 40–47 | HITS spoor 1–8 (0…lengte) |
 | 48–55 | ROTATIE spoor 1–8 |
 | 56–63 | ACCENT spoor 1–8 (0…hits) |
-| 70 | KLOK INGANG (≥ 64 aan) |
-| 71 | KLOK MIDI (≥ 64 aan) |
-| 72 | INGANG>BD: de ingang speelt zelf ook de BD (audio en trigger, ≥ 64 aan) |
-| 73 | INGANG: 0–25 AUTO, 26–51 PULS, 52–77 PULS 24, 78–103 AUDIO X1, 104+ AUDIO X4 |
-| 74 | elke waarde: alle sporen naar stap 1 (niet in presets) |
-| 75 | MIDI UIT: elke stap als noot op **kanaal 10** (≥ 64 aan, standaard aan) |
+| 76 | KLOK INGANG (≥ 64 aan) |
+| 77 | KLOK MIDI (≥ 64 aan) |
+| 78 | INGANG>BD: de ingang speelt zelf ook de BD (audio en trigger, ≥ 64 aan) |
+| 79 | INGANG: 0–25 AUTO, 26–51 PULS, 52–77 PULS 24, 78–103 AUDIO X1, 104+ AUDIO X4 |
+| 83 | elke waarde: alle sporen naar stap 1 (niet in presets) |
+| 84 | MIDI UIT: elke stap als noot op **kanaal 10** (≥ 64 aan, standaard aan) |
 | realtime | F8 klok · FA start (stap 1) · FB continue · FC stop |
 
-Presets bewaren de patronen en de klokinstellingen mee: het zijn CC's.
+Presets bewaren de patronen en de klokinstellingen mee: het zijn CC's. De kitklanken (CC op kanaal 10) zitten nog niet in presets.
 
-**Drumcomputer op MIDI-kanaal 10 (General MIDI).** Elke stap van elk spoor gaat als noot naar buiten over USB en BLE, ook van de sporen die op de pedal nog niet klinken. Zo stuurt de sequencer nu al een externe drumcomputer aan.
+**Drumcomputer op MIDI-kanaal 10 (General MIDI).** Elke stap van elk spoor speelt zijn 909-klank op de pedal en gaat als noot naar buiten over USB en BLE, zodat de sequencer ook een externe drumcomputer aanstuurt. Noten die op kanaal 10 binnenkomen spelen de kit.
 - Noten: BD 36, SD 38, LT 41, MT 45, HT 48, CP 39, CH 42, OH 46.
 - Velocity 100, en 127 op een accent. De note-off volgt ~8 ms later.
 - De noten gaan via de native MIDI-schrijver per poort (`0x4001851a`), onder dezelfde mutex als de native SysEx-verzender, vanuit de taak `enc_poll` (elke ~8 ms). Reken dus op tot ~8 ms jitter, plus wat BLE zelf toevoegt.

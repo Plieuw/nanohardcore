@@ -12,7 +12,7 @@ B = os.path.join(ROOT, "build")
 os.makedirs(B, exist_ok=True)
 CC = os.environ.get("CC", "gcc")
 FLAGS = ["-O2", "-std=gnu99"]
-DSP = ["dsp/bd909.c", "dsp/sherman.c", "dsp/mackie.c", "dsp/mkcirc.c", "dsp/seq.c", "dsp/chain.c"]
+DSP = ["dsp/bd909.c", "dsp/sd909.c", "dsp/metal909.c", "dsp/hh909.c", "dsp/cym909.c", "dsp/cb909.c", "dsp/tom909.c", "dsp/clap909.c", "dsp/rs909.c", "dsp/sherman.c", "dsp/mackie.c", "dsp/mkcirc.c", "dsp/seq.c", "dsp/chain.c"]
 fails = []
 
 
@@ -161,7 +161,9 @@ check("seq: kick x4 = 16ths at a quarter of the kick period", "x4_at 6000 12000 
 check("seq: an early kick skips unplayed 16ths (bar stays on the kick)", "early_pos 5" in o, re.search(r"early_pos \d+", o).group(0))
 check("seq: MIDI out queues every step (BD + CH accented on step 1), off = nothing", "mo_queued 1 mo_hits 65 mo_acc 64" in o and "mo_off_queued 1" in o,
       re.search(r"mo_queued.*", o).group(0))
-check("seq: MIDI in channel 10: note 36 = BD, 38 not (yet), other channels any note = BD", "ch10_bd 1 ch10_sd 0 ch1_any 1" in o, re.search(r"ch10_bd.*", o).group(0))
+check("seq: MIDI in channel 10: note 36 = BD, 38 = SD (not the BD), other channels any note = BD", "ch10_bd 1 ch10_sd 0 ch1_any 1 sd_env 1" in o, re.search(r"ch10_bd.*", o).group(0))
+check("seq: the tracks play the 909 kit (step 1 = BD + CH, no SD)", "seq_kit bd 1 ch 1 sd 0" in o, re.search(r"seq_kit.*", o).group(0))
+check("seq: CC 32-63 on channel 10 = kit voices, elsewhere = tracks (only those stored)", "cc32_split 1 1" in o, re.search(r"cc32_split.*", o).group(0))
 check("seq: accented step louder than a normal one", float(re.search(r"acc_vtrig ([\d.]+)", o).group(1)) > float(re.search(r"normal_vtrig ([\d.]+)", o).group(1)),
       re.search(r"acc_vtrig.*", o).group(0))
 check("seq: presets keep the patterns and clock settings", "preset_pattern 1" in o, "")

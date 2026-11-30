@@ -42,14 +42,14 @@
 #define SEQ_CC_HITS 40           /* 40..47  hits 0..length                          */
 #define SEQ_CC_ROT  48           /* 48..55  rotation 0..length-1 (to the right)     */
 #define SEQ_CC_ACC  56           /* 56..63  accents 0..hits                         */
-#define SEQ_CC_CLK_IN   70       /* >= 64: every input hit is a clock pulse         */
-#define SEQ_CC_CLK_MIDI 71       /* >= 64: MIDI clock moves the sequencer           */
-#define SEQ_CC_IN_BD    72       /* >= 64: every input hit still triggers the BD    */
-#define SEQ_CC_IN_MODE  73       /* 0-25 AUTO, 26-51 PULS, 52-77 PULS 24, 78-103 AUDIO X1, 104+ AUDIO X4 */
+#define SEQ_CC_CLK_IN   76       /* >= 64: every input hit is a clock pulse         */
+#define SEQ_CC_CLK_MIDI 77       /* >= 64: MIDI clock moves the sequencer           */
+#define SEQ_CC_IN_BD    78       /* >= 64: every input hit still triggers the BD    */
+#define SEQ_CC_IN_MODE  79       /* 0-25 AUTO, 26-51 PULS, 52-77 PULS 24, 78-103 AUDIO X1, 104+ AUDIO X4 */
 enum { SEQ_IN_AUTO = 0, SEQ_IN_PULS = 1, SEQ_IN_PULS24 = 2, SEQ_IN_AUDIO1 = 3, SEQ_IN_AUDIO4 = 4, SEQ_IN_MODES = 5 };
 enum { SEQ_KIND_AUDIO = 0, SEQ_KIND_TRIG = 1, SEQ_KIND_CLOCK = 2 };   /* what AUTO found */
-#define SEQ_CC_RESET    74       /* any value: every track back to step 1 (not stored) */
-#define SEQ_CC_MIDI_OUT 75       /* >= 64: every step goes out as a note on MIDI channel 10 */
+#define SEQ_CC_RESET    83       /* any value: every track back to step 1 (not stored) */
+#define SEQ_CC_MIDI_OUT 84       /* >= 64: every step goes out as a note on MIDI channel 10 */
 /* drum computer on MIDI channel 10 (General MIDI drum map), out and in */
 #define SEQ_MIDI_CH 9            /* 0-based: channel 10 */
 static const uint8_t SEQ_GM_NOTE[8] = { 36, 38, 41, 45, 48, 39, 42, 46 };   /* BD SD LT MT HT CP CH OH */

@@ -9,10 +9,15 @@
  * MIDI CC map (channel ignored unless noted; CC 120-127 are channel-mode messages):
  *   909 BD : 20 TUNE 21 DECAY 22 ATTACK 23 LEVEL 14 ACCENT 15 accent source (0-63 hit, 64+ fixed)
  *            16 pitch trim +-12 st (64 stock) 17 sweep depth (64 stock)
- *   Metal  : ch10 notes 35/36 BD, 38/40 SD, 42 CH, 46 OH, 49 crash, 51 ride, 56 cowbell
- *            HH 60 TUNE 61 DECAY 62 TONE 63 LEVEL
- *            CYM 64 TUNE 65 DECAY 66 TONE 67 LEVEL
- *            CB  68 TUNE 69 DECAY 70 TONE (71 reserved)  note-on = trigger
+ *   Kit    : ch10 notes 35/36 BD, 37 RS, 38/40 SD, 39 CP, 41/43 LT, 45/47 MT, 48/50 HT,
+ *            42/44 CH (closes OH), 46 OH, 49 crash, 51 ride, 56 cowbell
+ *            on MIDI channel 10 only: SD 32 TUNE 33 TONE 34 SNAPPY 35 LEVEL
+ *            RS 44 TUNE 45 TONE 46 DECAY 47 LEVEL   CP 48 TONE 49 DECAY 50 DENSITY 51 LEVEL
+ *            TOM tune/decay/level LT 52-54 MT 55-57 HT 58 59 43   HH 60 TUNE 61 DECAY 62 TONE 63 LEVEL
+ *            any channel: CYM 64 TUNE 65 DECAY 66 TONE 67 LEVEL   CB 68 TUNE 69 DECAY 70 TONE
+ *            XG: 71 harmonic content 72 release 73 attack 74 brightness 75 decay;
+ *            drum NRPN 99 (MSB) 98 (note) 6 (value): 0x14 cutoff 0x15 reso 0x17 decay
+ *            0x18 pitch 0x1A level
  *   Sherman: 24 INPUT 25 FREQ1 26 RESO1 27 L-B-H 1 28 CORR 1
  *            29 FREQ2 30 RESO2 31 L-B-H 2 85 CORR 2 86 HARMONICS (0 free, 1..11)
  *            87 PAR<>SER 88 ADSR->f1 89 ADSR->f2 (bipolar, 64 = 0) 90 clock bleed
@@ -24,11 +29,12 @@
  *            goes through Sherman + Mackie)
  *   Chain  : 114 trigger sensitivity 115 hold-off 116 thru 117 out level
  *            118 Sherman -> Mackie line level 119 auto level
- *   Seq    : 32-39 LENGTH, 40-47 HITS, 48-55 ROTATION, 56-63 ACCENTS (track 1..8),
- *            70 input = clock, 71 MIDI clock, 72 input triggers the BD (seq.h);
- *            75 steps out as notes on MIDI channel 10 (GM drum map);
+ *   Seq    : 32-39 LENGTH, 40-47 HITS, 48-55 ROTATION, 56-63 ACCENTS (track 1..8; not
+ *            on channel 10, that is the kit), 76 input = clock, 77 MIDI clock,
+ *            78 input triggers the BD, 79 input mode, 83 reset (seq.h);
+ *            84 steps out as notes on MIDI channel 10 (GM drum map);
  *            MIDI realtime F8 clock / FA start / FB continue / FC stop;
- *            channel 10 note 36 (or 35) in = BD, the other drum notes come with the kit
+ *            channel 10 notes in play the kit (tracks 1-8 = BD SD LT MT HT CP CH OH)
  */
 #include "chain.h"
 #define CHAIN_IN_MAX 4.f   /* CAL: input clamp, 12 dB above full scale (1.0) */
@@ -89,8 +95,31 @@ static void bd_hit(Chain *c, float acc)
     c->bd_count++;
 }
 
-/* sequencer hits: every track goes out on MIDI channel 10 (when on); track 1 = the BD
- * (the other voices come with the 909 kit). bd_played: the input already played the BD
+/* any 909 voice by GM drum note (channel 10 map; unknown notes play the BD) */
+static void kit_hit(Chain *c, uint8_t n, float acc)
+{
+    switch (n) {
+    case 35: case 36: bd_hit(c, acc); return;
+    case 38: case 40: sd909_trigger(&c->sd, acc); break;
+    case 41: case 43: tom909_trigger(&c->tom, 0, acc); break;
+    case 45: case 47: tom909_trigger(&c->tom, 1, acc); break;
+    case 48: case 50: tom909_trigger(&c->tom, 2, acc); break;
+    case 42: case 44: hh909_trigger_closed(&c->hh, acc); break;   /* closes the open hat */
+    case 46: hh909_trigger_open(&c->hh, acc); break;
+    case 49: cym909_trigger_crash(&c->cym, acc); break;
+    case 51: cym909_trigger_ride(&c->cym, acc); break;
+    case 56: cb909_trigger(&c->cb, acc); break;
+    case 39: clap909_trigger(&c->clap, acc); break;
+    case 37: rs909_trigger(&c->rs, acc); break;
+    default: bd_hit(c, acc); return;
+    }
+    sherman_gate(&c->sh, 1);
+    c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs);
+}
+
+/* sequencer hits: every track goes out on MIDI channel 10 (when on) and plays its 909 voice;
+ * track 1 = the BD
+ * (tracks 2-8 play SD LT MT HT CP CH OH). bd_played: the input already played the BD
  * at this moment, so it does not sound twice (the note still goes out). */
 static void seq_play(Chain *c, uint8_t hits, uint8_t acc, int bd_played)
 {
@@ -100,9 +129,12 @@ static void seq_play(Chain *c, uint8_t hits, uint8_t acc, int bd_played)
         __asm__ volatile("" ::: "memory");
         c->mo_head = h + 1u;
     }
-    if (!(hits & 1u) || bd_played) return;
-    float a = (acc & 1u) ? SEQ_ACC_BASE + (1.f - SEQ_ACC_BASE) * c->k_acc_amt : SEQ_ACC_BASE;
-    if (c->mode != 1) bd_hit(c, a);
+    if (c->mode == 1) return;                      /* AUDIO: the 909 is bypassed */
+    for (int i = 0; i < SEQ_TRACKS; i++) {
+        if (!(hits >> i & 1u) || (i == 0 && bd_played)) continue;
+        float a = (acc >> i & 1u) ? SEQ_ACC_BASE + (1.f - SEQ_ACC_BASE) * c->k_acc_amt : SEQ_ACC_BASE;
+        kit_hit(c, SEQ_GM_NOTE[i], a);
+    }
 }
 
 void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
@@ -116,31 +148,18 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     if (type == 0x90 && d2 > 0) {                  /* note-on */
         float acc = (c->acc_fixed ? 1.f : cc01(d2)) * c->k_acc_amt;
         uint8_t ch = st & 0x0F;
-        if (ch == 9 || ch == SEQ_MIDI_CH) {       /* channel 10 drum map */
-            uint8_t n = d1;
-            if (n == 35 || n == 36) bd_hit(c, acc);
-            else if (n == 38 || n == 40) { sd909_trigger(&c->sd, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 41 || n == 43) { tom909_trigger(&c->tom, 0, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 45 || n == 47) { tom909_trigger(&c->tom, 1, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 48 || n == 50) { tom909_trigger(&c->tom, 2, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 42 || n == 44) { hh909_trigger_closed(&c->hh, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 46) { hh909_trigger_open(&c->hh, acc);   sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 49) { cym909_trigger_crash(&c->cym, acc);sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 51) { cym909_trigger_ride(&c->cym, acc); sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 56) { cb909_trigger(&c->cb, acc);        sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 39) { clap909_trigger(&c->clap, acc);    sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else if (n == 37) { rs909_trigger(&c->rs, acc);      sherman_gate(&c->sh, 1); c->gate = 1; c->gate_hold = (int)(c->k_gmin * c->fs); }
-            else bd_hit(c, acc);
-        } else {
-            bd_hit(c, acc);
-        }
+        if (ch == SEQ_MIDI_CH) kit_hit(c, d1, acc);       /* channel 10: GM drum map */
+        else bd_hit(c, acc);
         c->notes++; c->trig_count++;
         return;
     }
     if (type == 0x80 || (type == 0x90 && d2 == 0)) { if (c->notes > 0) c->notes--; return; }
     if (type != 0xB0) return;
     if (d1 >= 120) return;                         /* channel-mode messages: not parameters */
-    if (d1 >= SEQ_CC_LEN && d1 < SEQ_CC_ACC + SEQ_TRACKS) {   /* sequencer track parameters */
+    /* CC 32-63: on MIDI channel 10 the 909 kit voices, on every other channel the
+     * sequencer tracks (kit voice CCs are not part of the preset snapshot yet) */
+    int kit10 = (st & 0x0F) == SEQ_MIDI_CH && d1 >= SEQ_CC_LEN && d1 < SEQ_CC_ACC + SEQ_TRACKS;
+    if (!kit10 && d1 >= SEQ_CC_LEN && d1 < SEQ_CC_ACC + SEQ_TRACKS) {   /* sequencer track parameters */
         SeqTrack *t = &c->seq.t[(d1 - SEQ_CC_LEN) % SEQ_TRACKS];
         int f = (d1 - SEQ_CC_LEN) / SEQ_TRACKS;
         if (f == 0) t->len = d2 ? d2 : 1; else if (f == 1) t->hits = d2; else if (f == 2) t->rot = d2; else t->acc = d2;
@@ -167,7 +186,7 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     switch (d1) {
     case 20: b->k_tune = v; break;     case 21: b->k_decay = v; break;
     case 22: b->k_attack = v; break;   case 23: b->k_level = v; break;
-    /* metal voices (HH / CYM / CB) – same 0..1 style as BD */
+    /* kit voices; 32-63 only on MIDI channel 10 (kit10), 64-70 on any channel */
     case 32: c->sd.k_tune = v;   sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); break;
     case 33: c->sd.k_tone = v;   sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); break;
     case 34: c->sd.k_snappy = v; sd909_set(&c->sd, c->sd.k_tune, c->sd.k_tone, c->sd.k_snappy, c->sd.k_level); break;
@@ -191,7 +210,7 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 57: tom909_set(&c->tom, 1, c->tom.tune[1], c->tom.decay[1], v); break;
     case 58: tom909_set(&c->tom, 2, v, c->tom.decay[2], c->tom.level[2]); break;
     case 59: tom909_set(&c->tom, 2, c->tom.tune[2], v, c->tom.level[2]); break;
-    case 43: tom909_set(&c->tom, 2, c->tom.tune[2], c->tom.decay[2], v); break;  /* high level (was 71; 71 = XG Harmonic Content) */
+    case 43: tom909_set(&c->tom, 2, c->tom.tune[2], c->tom.decay[2], v); break;  /* hi tom level (ch10) */
     case 48: c->clap.tone = v;    clap909_set(&c->clap, c->clap.tone, c->clap.decay, c->clap.density, c->clap.level); break;
     case 49: c->clap.decay = v;   clap909_set(&c->clap, c->clap.tone, c->clap.decay, c->clap.density, c->clap.level); break;
     case 50: c->clap.density = v; clap909_set(&c->clap, c->clap.tone, c->clap.decay, c->clap.density, c->clap.level); break;
@@ -305,7 +324,7 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 19: c->mute = d2 >= 64; break;
     default: return;
     }
-    c->cc[d1] = d2;
+    if (!kit10) c->cc[d1] = d2;
     c->dirty = 1;
 }
 
@@ -494,7 +513,8 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
             if (c->gate_hold > 0) c->gate_hold--;
             else if (c->notes == 0 && c->fast < c->thr_p * 0.25f) { c->gate = 0; sherman_gate(&c->sh, 0); }
         }
-        metal_tick(&c->metal);
+        if (c->hh.env_ch != 0.f || c->hh.env_oh != 0.f || c->cym.env != 0.f || c->cb.env != 0.f)
+            metal_tick(&c->metal);                 /* the square bank only runs for a sounding metal voice */
         float metal = hh909_tick(&c->hh) + cym909_tick(&c->cym) + cb909_tick(&c->cb) + tom909_tick(&c->tom) + clap909_tick(&c->clap) + rs909_tick(&c->rs);
         float v = c->mode == 0 ? bd909_tick(&c->bd) + sd909_tick(&c->sd) + metal + c->k_thru * x * VOLT_PER_FS
                 : c->mode == 1 ? x * VOLT_PER_FS * AUDIO_IN_GAIN            /* AUDIO: 909 bypassed */

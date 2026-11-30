@@ -34,7 +34,9 @@ test:
 rv: build
 	for f in $(DSP) rv/harness.c; do clang $(RVFLAGS) -c $$f -o build/$$(basename $$f .c).rv.o || exit 1; done
 	ld.lld -Ttext=0x10000 -e _start build/harness.rv.o build/chain.rv.o build/bd909.rv.o \
-	  build/sherman.rv.o build/mackie.rv.o build/mkcirc.rv.o build/seq.rv.o -o rv/test.elf
+	  build/sherman.rv.o build/mackie.rv.o build/mkcirc.rv.o build/seq.rv.o \
+	  build/sd909.rv.o build/metal909.rv.o build/hh909.rv.o build/cym909.rv.o build/cb909.rv.o \
+	  build/tom909.rv.o build/clap909.rv.o build/rs909.rv.o -o rv/test.elf
 	llvm-size rv/test.elf
 	python3 rv/emu.py
 
