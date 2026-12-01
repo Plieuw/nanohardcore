@@ -60,23 +60,3 @@ void metal_tick(MetalBank *m)
     m->sq[4] = tap_sq(b, 1.333333f); /* B · 4/3   4:3   ~493  (beats vs A·5/2) */
     m->sq[5] = tap_sq(b, 1.75f);     /* B · 7/4   7:4   ~647  (odd, sizzly) */
 }
-
-float metal_sq(const MetalBank *m, int i) { return m->sq[i & 7]; }
-
-float metal_mix6(const MetalBank *m)
-{
-    return m->sq[0] + m->sq[1] + m->sq[2] + m->sq[3] + m->sq[4] + m->sq[5];
-}
-
-float metal_xor2(const MetalBank *m, int a, int b)
-{
-    return (m->sq[a] * m->sq[b] < 0.f) ? 1.f : -1.f;
-}
-
-float metal_xor3(const MetalBank *m, int a, int b, int c)
-{
-    float x = (m->sq[a] * m->sq[b] < 0.f) ? 1.f : -1.f;
-    return (x * m->sq[c] < 0.f) ? 1.f : -1.f;
-}
-
-float metal_noise(MetalBank *m) { return mx_noise(&m->noise_s); }

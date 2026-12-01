@@ -30,7 +30,7 @@ typedef struct {
     float a_env_lo, a_env_hi;     /* amp envelope decay coefs (accent stretch applied at trigger) */
     float a_noise;                /* noise env decay (from TONE) */
     float a_hp1, a_hp2;           /* noise HP filters */
-    float a_dc;
+    float a_dc, a_trans;
     /* state */
     float phase1, phase2;
     float env_lo, env_hi, env_noise, env_pitch, env_trans;

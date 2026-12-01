@@ -122,6 +122,7 @@ void sd909_trigger(SD909 *s, float accent)
     /* noise decay already set by TONE; transient is fixed */
     s->phase1 = 0.f;
     s->phase2 = 0.25f;           /* slight phase offset so they don't cancel */
+    s->a_trans = mx_rc_coef(SD_TRANSIENT_TAU, s->dt);
     s->active = 1;
 }
 
@@ -148,7 +149,7 @@ float sd909_tick(SD909 *s)
     s->env_lo    *= s->a_env_lo;
     s->env_hi    *= s->a_env_hi;
     s->env_noise *= s->a_noise;
-    s->env_trans *= mx_rc_coef(SD_TRANSIENT_TAU, s->dt);
+    s->env_trans *= s->a_trans;
 
     float body = tri1 * s->env_lo * W_LOW
                + tri2 * s->env_hi * W_HIGH;

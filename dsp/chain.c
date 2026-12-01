@@ -443,6 +443,24 @@ static float detect(Chain *c, float x)
     return -1.f;
 }
 
+/* the kit voices after the BD: a silent voice costs one compare, no call */
+static inline float kit_tick(Chain *c)
+{
+    float o = 0.f;
+    int hh = c->hh.env_ch != 0.f || c->hh.env_oh != 0.f, cym = c->cym.env != 0.f, cb = c->cb.env != 0.f;
+    if (hh || cym || cb) {
+        metal_tick(&c->metal);                    /* the square bank only runs for a sounding metal voice */
+        if (hh) o += hh909_tick(&c->hh);
+        if (cym) o += cym909_tick(&c->cym);
+        if (cb) o += cb909_tick(&c->cb);
+    }
+    if (c->sd.active) o += sd909_tick(&c->sd);
+    if (c->tom.env[0] != 0.f || c->tom.env[1] != 0.f || c->tom.env[2] != 0.f) o += tom909_tick(&c->tom);
+    if (c->clap.active || c->clap.env_burst != 0.f || c->clap.env_tail != 0.f) o += clap909_tick(&c->clap);
+    if (c->rs.env != 0.f) o += rs909_tick(&c->rs);
+    return o;
+}
+
 void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t n)
 {
     if (c->dirty) {
@@ -513,12 +531,10 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
             if (c->gate_hold > 0) c->gate_hold--;
             else if (c->notes == 0 && c->fast < c->thr_p * 0.25f) { c->gate = 0; sherman_gate(&c->sh, 0); }
         }
-        if (c->hh.env_ch != 0.f || c->hh.env_oh != 0.f || c->cym.env != 0.f || c->cb.env != 0.f)
-            metal_tick(&c->metal);                 /* the square bank only runs for a sounding metal voice */
-        float metal = hh909_tick(&c->hh) + cym909_tick(&c->cym) + cb909_tick(&c->cb) + tom909_tick(&c->tom) + clap909_tick(&c->clap) + rs909_tick(&c->rs);
-        float v = c->mode == 0 ? bd909_tick(&c->bd) + sd909_tick(&c->sd) + metal + c->k_thru * x * VOLT_PER_FS
-                : c->mode == 1 ? x * VOLT_PER_FS * AUDIO_IN_GAIN            /* AUDIO: 909 bypassed */
-                               : bd909_tick(&c->bd) + sd909_tick(&c->sd) + metal + x * VOLT_PER_FS * AUDIO_IN_GAIN;  /* AUDIO+909 */
+        float v;
+        if (c->mode == 1) v = x * VOLT_PER_FS * AUDIO_IN_GAIN;                  /* AUDIO: 909 bypassed */
+        else v = bd909_tick(&c->bd) + kit_tick(c)
+               + (c->mode == 0 ? c->k_thru * x * VOLT_PER_FS : x * VOLT_PER_FS * AUDIO_IN_GAIN);   /* 909 (+AUDIO) */
         v = sherman_tick(&c->sh, v);
         v = mackie_tick(&c->mk, v * LINE_MAX * 2.f * c->k_line);
         float o = mx_clamp(v * OUT_SCALE * c->k_out * c->autolvl_g, -3.f, 3.f);

@@ -444,7 +444,8 @@ typedef void (*NativeDispatch)(void *, float *, float *, float *, float *, uint3
 typedef void (*NativeAmp)(void *, float *, float *, void *, uint32_t, void *);
 
 #ifndef FASE_A_SOFT_PERCENT
-#define FASE_A_SOFT_PERCENT 80           /* blok "zwaar" (telt mee in het venster) */
+#define FASE_A_SOFT_PERCENT 90           /* blok "zwaar" (telt mee in het venster); 80 gaf op beta11
+                                         * CPU LIMIT 84 % zodra de sequencer de hele kit speelde */
 #endif
 #ifndef FASE_A_HARD_PERCENT
 #define FASE_A_HARD_PERCENT 95           /* één blok hierboven: echt bijna te laat */
