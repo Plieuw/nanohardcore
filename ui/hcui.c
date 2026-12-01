@@ -560,6 +560,130 @@ static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
     help(fb, W, H, "A DRUK: SPOOR  B LANG: KLANK");
 }
 
+/* ---- staand beeld (de unit een kwart slag gedraaid, knoppen onder) ----
+ * Onderaan een "dock" met twee kaarten, links A en rechts B, recht boven de knoppen:
+ * wat de knop nu doet, de waarde groot en een balk. Daarboven de inhoud van het scherm. */
+#define DOCK_H 74.f
+static void card(VecFb *fb, float x, float y, float w, float h, const char *key, const char *label,
+                 const char *val, int v127, int bip, VecColor col)
+{
+    rect(fb, x, y, w, h, col, .9f);
+    vec_text(fb, x + 6.f, y + 6.f, 10.f, 0.f, key, col, 1.f, 0);
+    float lh = 9.f, lw = vec_text_width(label, lh);
+    if (lw > w - 26.f) { lh *= (w - 26.f) / lw; lw = w - 26.f; }
+    text_r(fb, x + w - 6.f, y + 7.f, lh, label, TXT, .9f);
+    float vh = 20.f, vw = vec_text_width(val, vh);
+    if (vw > w - 12.f) { vh *= (w - 12.f) / vw; vw = w - 12.f; }
+    vec_text(fb, x + (w - vw) * .5f, y + 24.f, vh, 0.f, val, TXT, 1.f, 0);
+    if (v127 >= 0) {                                   /* value bar, bipolar from the centre */
+        float bx = x + 8.f, bw = w - 16.f, by = y + h - 9.f, f = (float)v127 / 127.f;
+        vec_line(fb, bx, by, bx + bw, by, DIM, .6f);
+        if (bip) vec_line(fb, bx + bw * .5f, by, bx + bw * f, by, col, 1.f);
+        else vec_line(fb, bx, by, bx + bw * f, by, col, 1.f);
+    }
+}
+static void dock(HcUi *u, VecFb *fb, const Chain *c, float W, float H, VecColor col)
+{
+    float y = H - DOCK_H, w = (W - 14.f) * .5f, h = DOCK_H - 6.f;
+    char va[16], vb[16];
+    for (int k = 0; k < 2; k++) {
+        float x = 5.f + (w + 4.f) * (float)k;
+        if (u->screen == HCUI_KIT) {
+            card(fb, x, y, w, h, k ? "B" : "A", "BLOK", BLOCKS[u->block].tag, -1, 0, BLOCKS[u->block].color);
+            continue;
+        }
+        int pi = knob_param(u, k);
+        char *v = k ? vb : va;
+        hcui_param_text(c, pi, v);
+        int x127 = hcui_param_get(c, pi);
+        if (is_switch(pi)) x127 = x127 ? 127 : 0;
+        card(fb, x, y, w, h, k ? "B" : "A", P[pi].label, v, x127, P[pi].kind == K_PM, col);
+    }
+    static const char *const HINT[3] = { "B LANG: KLANK", "B LANG: OPEN   A LANG: SEQ", "DRUK: VOLGENDE   A LANG: TERUG" };
+    float hs = 7.f, tw = vec_text_width(HINT[u->screen % 3], hs);
+    if (tw > W - 10.f) hs *= (W - 10.f) / tw;
+    vec_text(fb, (W - vec_text_width(HINT[u->screen % 3], hs)) * .5f, y - 12.f, hs, 0.f, HINT[u->screen % 3], MUTED, .75f, 0);
+}
+
+/* sequencer, staand: 8 sporen bovenaan, onder het gekozen spoor als cirkel met zijn waarden */
+static void draw_seq_p(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
+{
+    const VecColor BD = BLOCKS[HCUI_B_909].color;
+    float y0 = 26.f, rh = 17.f, x0 = 30.f, x1 = W - 8.f;
+    int maxlen = 8;
+    for (int k = 0; k < SEQ_TRACKS; k++) { int n = seq_len(&c->seq.t[k]); if (n > maxlen) maxlen = n; }
+    float cw = (x1 - x0) / (float)maxlen;
+    for (int k = 0; k < SEQ_TRACKS; k++) {
+        const SeqTrack *t = &c->seq.t[k];
+        int n = seq_len(t), sel = k == u->trk, cur = (t->pos + n - 1) % n;
+        float y = y0 + rh * (float)k, base = y + rh - 4.f;
+        if (sel) rect(fb, x0 - 3.f, y + 1.f, (float)n * cw + 4.f, rh - 2.f, BD, .35f);
+        vec_text(fb, 4.f, y + 4.f, 9.f, 0.f, TRACK[k], sel ? TXT : MUTED, sel ? 1.f : .8f, 0);
+        for (int i = 0; i < n; i++) {
+            float x = x0 + cw * ((float)i + .5f);
+            int hit = t->hit_mask >> i & 1u, acc = t->acc_mask >> i & 1u;
+            float I = sel ? 1.f : .7f;
+            if (hit) vec_line(fb, x, base, x, base - (acc ? rh - 6.f : rh * .55f), BD, acc ? I * 1.15f : I);
+            else vec_line(fb, x - .8f, base, x + .8f, base, DIM, .6f);
+            if (i == cur && c->seq.pulses) vec_line(fb, x - cw * .45f, base + 2.5f, x + cw * .45f, base + 2.5f, TXT, 1.f);
+        }
+    }
+    /* the chosen track as a circle, its four values beside it */
+    const SeqTrack *t = &c->seq.t[u->trk % SEQ_TRACKS];
+    int n = seq_len(t), cur = (t->pos + n - 1) % n;
+    float top = y0 + rh * 8.f + 4.f, bot = H - DOCK_H - 16.f;
+    float r = (bot - top) * .5f - 4.f; if (r > 34.f) r = 34.f;
+    float cx = 8.f + r, cy = (top + bot) * .5f;
+    float px = 0.f, py = 0.f, fx = 0.f, fy = 0.f; int first = 1;
+    for (int i = 0; i < n; i++) {
+        float a = 6.28318531f * (float)i / (float)n;
+        float x = cx + hsin(a) * r, y = cy - hcos(a) * r;
+        int h = t->hit_mask >> i & 1u;
+        if (h) {
+            if (!first) vec_line(fb, px, py, x, y, BD, .55f); else { fx = x; fy = y; first = 0; }
+            px = x; py = y;
+            vec_line(fb, x - 1.5f, y, x + 1.5f, y, BD, 1.f);
+        } else vec_line(fb, x - .8f, y, x + .8f, y, DIM, .8f);
+        if (i == cur && c->seq.pulses) vec_line(fb, cx, cy, cx + (x - cx) * .8f, cy + (y - cy) * .8f, TXT, .9f);
+    }
+    if (!first) vec_line(fb, px, py, fx, fy, BD, .55f);
+    vec_text(fb, cx - vec_text_width(TRACK[u->trk % SEQ_TRACKS], 9.f) * .5f, cy - 4.f, 9.f, 0.f, TRACK[u->trk % SEQ_TRACKS], BD, 1.f, 0);
+    static const char *const LBL[4] = { "LEN", "HITS", "ROT", "ACC" };
+    float gx = cx + r + 14.f, gw = (W - 6.f - gx) * .5f, gh = (bot - top) * .5f;
+    char v[12];
+    for (int p = 0; p < 4; p++) {
+        int pi = SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + p, on = p == 1 || p == u->sparam;
+        float x = gx + gw * (float)(p % 2), y = top + gh * (float)(p / 2);
+        vec_text(fb, x, y + 2.f, 8.f, 0.f, LBL[p], on ? TXT : MUTED, .9f, 0);
+        hcui_param_text(c, pi, v);
+        vec_text(fb, x, y + 14.f, 11.f, 0.f, v, on ? TXT : MUTED, 1.f, 0);
+    }
+}
+
+/* een blok, staand: de parameters van de pagina als rijen (naam, waarde, balk) */
+static void draw_block_p(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
+{
+    const Block *bk = &BLOCKS[u->block];
+    const Page *pg = &bk->pages[u->page];
+    float top = 28.f, bot = H - DOCK_H - 16.f, rh = (bot - top) / (float)(pg->count < 4 ? 4 : pg->count);
+    if (rh > 34.f) rh = 34.f;
+    char val[16];
+    for (int r = 0; r < pg->count; r++) {
+        int pi = pg->first + r, isa = pi == knob_param(u, 0), isb = pi == knob_param(u, 1), on = isa || isb;
+        float y = top + rh * (float)r;
+        if (on) rect(fb, 4.f, y + 1.f, W - 8.f, rh - 3.f, bk->color, .5f);
+        if (on) vec_text(fb, 8.f, y + rh * .5f - 5.f, 9.f, 0.f, isa && isb ? "AB" : isa ? "A" : "B", bk->color, 1.f, 0);
+        vec_text(fb, 28.f, y + rh * .5f - 6.f, 9.f, 0.f, P[pi].label, on ? TXT : MUTED, on ? 1.f : .8f, 0);
+        hcui_param_text(c, pi, val);
+        text_r(fb, W - 10.f, y + rh * .5f - 7.f, 12.f, val, on ? TXT : MUTED, 1.f);
+        int v = hcui_param_get(c, pi); if (is_switch(pi)) v = v ? 127 : 0;
+        float bx = 28.f, bw = W - 38.f - 60.f, by = y + rh - 6.f, f = (float)v / 127.f;
+        vec_line(fb, bx, by, bx + bw, by, DIM, .5f);
+        if (P[pi].kind == K_PM) vec_line(fb, bx + bw * .5f, by, bx + bw * f, by, bk->color, on ? 1.f : .6f);
+        else vec_line(fb, bx, by, bx + bw * f, by, bk->color, on ? 1.f : .6f);
+    }
+}
+
 int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
 {
     float W = (float)fb->w, H = (float)fb->h;
@@ -597,7 +721,25 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
     vec_line(fb, 4.f, 21.f, W - 4.f, 21.f, DIM, .6f);
 
     char val[16];
-    if (u->screen == HCUI_SEQ) {
+    const int port = W < H;
+    if (port && c) {                                   /* staand: inhoud + dock */
+        VecColor dc = u->screen == HCUI_SEQ ? BLOCKS[HCUI_B_909].color : BLOCKS[u->block].color;
+        if (u->screen == HCUI_SEQ) draw_seq_p(u, fb, c, W, H);
+        else if (u->screen == HCUI_BLOCK) draw_block_p(u, fb, c, W, H);
+        else {                                         /* KLANK: de blokken onder elkaar */
+            float by0 = 28.f, gap = 5.f, bh = (H - DOCK_H - 16.f - by0 - 3.f * gap) / (float)HCUI_BLOCKS;
+            for (int k = 0; k < HCUI_BLOCKS; k++) {
+                const Block *bk = &BLOCKS[k];
+                float y = by0 + (bh + gap) * (float)k; int f = k == u->block;
+                rect(fb, 6.f, y, W - 12.f, bh, f ? bk->color : DIM, f ? 1.f : .55f);
+                vec_text(fb, 12.f, y + bh * .5f - 6.f, 12.f, 0.f, bk->tag, bk->color, f ? 1.f : .7f, 0);
+                icon(fb, k, W * .42f, y + 5.f, W * .26f, bh - 10.f, bk->color, f ? .9f : .45f);
+                hcui_param_text(c, HOME_KEY[k], val);
+                text_r(fb, W - 12.f, y + bh * .5f - 7.f, 12.f, val, TXT, f ? 1.f : .7f);
+            }
+        }
+        dock(u, fb, c, W, H, dc);
+    } else if (u->screen == HCUI_SEQ) {
         if (c) draw_seq(u, fb, c, W, H);
     } else if (u->screen == HCUI_KIT) {
         /* the chain: the blocks side by side (stacked on a portrait panel) */
