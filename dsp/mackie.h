@@ -24,10 +24,9 @@ typedef struct {
     McCirc eq;
     /* oversampling */
     float up[4 * MK_HB], dn[2 * (4 * MK_HB + 2)];   /* mirrored rings */
-    int   upi, dni, cmi;
+    int   upi, dni;
     /* clip states */
-    MkAdaa c7a, c7b, c27, c40, cmx;
-    float cmp[26];
+    MkAdaa c7a, c7b;
     float mc_scratch[MC_SCRATCH];   /* mc_build work area (off the stack) */
 } Mackie;
 
