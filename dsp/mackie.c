@@ -1,6 +1,6 @@
 /* mackie.c - Mackie 1202-VLZ PRO channel 1-4, LINE IN -> MAIN OUT, from the schematic
  * (main board 990-217-00 rev B, sheet 1, channel 1). Everything after the input runs at
- * the host rate (2x until beta16).
+ * 2x the host rate.
  *
  *  PREAMP  Q5/Q1 2SA1084 pair, emitters joined by R151 3R32 + TRIM R164; U7A/U7B (NJM2068,
  *          +-16 V) servo the emitters through R641/R642 5k11:
@@ -28,7 +28,7 @@
  *              g40 = Rt/(R565+Rt) * (1 + R555/(R570+Rb))      (max +21.5 dB)
  *          Pan + mix-bus losses are folded into the main-mix normalisation so that
  *          GAIN at the detent is unity and fully up is +10 dB (manual).
- *  Clipping: every op-amp output has a soft-knee rail clip at +-14.3 V (no ADAA since beta17).
+ *  Clipping: every op-amp output has a soft-knee rail clip (ADAA-1) at +-14.3 V.
  */
 #include "mackie.h"
 #include "mathx.h"
@@ -43,9 +43,12 @@
 #define R570 2e3f
 #define R555 36e3f
 
+static const float HB[MK_HB] = { 0.316382109f, -0.100428285f, 0.054581228f, -0.033495689f, 0.021144010f,
+                                 -0.013162919f, 0.007865202f, -0.004378397f, 0.002187973f, -0.001012556f };
 
+static const float CMP[7] = { 1.03687966f, 0.35232363f, -0.36440902f, -0.17302312f, 0.16270823f, 0.09012300f, -0.10287984f };
 
-/* ---- soft-knee rail clip ---- */
+/* ---- soft-knee rail clip, ADAA-1 ---- */
 static inline float clipf(float x)
 {
     float a = mx_abs(x), y;
@@ -53,6 +56,22 @@ static inline float clipf(float x)
     if (a >= VSAT + KNEE) y = VSAT;
     else { float t = a - (VSAT - KNEE); y = a - t * t * (1.f / (4.f * KNEE)); }
     return x < 0.f ? -y : y;
+}
+static inline float clipF(float x)
+{
+    float a = mx_abs(x);
+    const float lo = VSAT - KNEE, hi = VSAT + KNEE;
+    if (a <= lo) return 0.5f * a * a;
+    if (a < hi) { float t = a - lo; return 0.5f * a * a - t * t * t * (1.f / (12.f * KNEE)); }
+    float t = 2.f * KNEE;
+    return 0.5f * hi * hi - t * t * t * (1.f / (12.f * KNEE)) + VSAT * (a - hi);
+}
+static inline float adaa(MkAdaa *s, float x)
+{
+    float d = x - s->x1, F = clipF(x), y;
+    if (mx_abs(d) > 1e-5f) y = (F - s->F1) / d; else y = clipf(0.5f * (x + s->x1));
+    s->x1 = x; s->F1 = F;
+    return y;
 }
 
 /* ---- circuits ---- */
@@ -106,7 +125,7 @@ static void mid_build(Mackie *m)
     for (int j = 0; j < 3; j++) p[j] = MIDFIT[i][j] + t * (MIDFIT[i + 1][j] - MIDFIT[i][j]);
     float g = m->k_mid < 0.f ? -p[0] : p[0];
     float f0 = 2500.f * p[2] * mx_exp2((mx_clamp(m->k_midf, 0.f, 1.f) - MK_MIDF_DEF) * 6.32192809f);   /* 80:1 */
-    float fs2 = m->fs;                              /* the strip runs at 1x */
+    float fs2 = 2.f * m->fs;
     if (f0 > 0.45f * fs2) f0 = 0.45f * fs2;
     float w = 2.f * MX_PI * f0 / fs2, sn = mx_sin(w), cs = mx_cos(w);
     float A = mx_exp2(g * (1.f / 40.f) * 3.32192809f), al = sn / (2.f * p[1]);
@@ -163,19 +182,18 @@ MX_COLD void mackie_init(Mackie *m, float fs)
         for (int i = 0; i < 40; i++) { float a = 0.5f * (lo + hi); if (g40_of(a) < target) lo = a; else hi = a; }
         m->a_unity = 0.5f * (lo + hi);
     }
-    float T = 1.f / fs;
+    float T = 0.5f / fs;
     eq_build_topology(&m->eq, T);
     mackie_update(m);
 }
 
-/* one sample of the strip at 1x with plain clipping (beta17: the 2x oversampling, ADAA and
- * halfbands cost ~25 % of the CPU and the pedal missed its audio deadline) */
-float mackie_tick(Mackie *m, float v)
+/* one sample at 2x rate */
+static float run2x(Mackie *m, float v)
 {
     float vb1 = v * K_LINE, vb2 = 0.f;
     float i = (vb1 - vb2) / m->rg;
-    float u7a = clipf(vb1 + i * R641);
-    float u7b = clipf(vb2 - i * R641);
+    float u7a = adaa(&m->c7a, vb1 + i * R641);
+    float u7b = adaa(&m->c7b, vb2 - i * R641);
     float y = clipf(K_DIFF * (u7a - u7b));                 /* U11A (inputs already bounded) */
     {   /* sweep mid (TDF-II), in the same U27B stage */
         float x = y;
@@ -184,7 +202,40 @@ float mackie_tick(Mackie *m, float v)
         m->mz2 = m->mb2 * x - m->ma2 * y;
     }
     y = -mc_tick(&m->eq, y);                               /* U27B inverts; restore polarity */
-    y = clipf(y);
-    y = clipf(y * m->g40);                                 /* GAIN -> U40A */
-    return clipf(y * m->g_main);                           /* mix bus + main amp */
+    y = adaa(&m->c27, y);
+    y = adaa(&m->c40, y * m->g40);                         /* GAIN -> U40A */
+    y = adaa(&m->cmx, y * m->g_main);                      /* mix bus + main amp */
+    /* the 4 cascaded ADAA-1 stages each average two 2x samples (cos(w/2) roll-off);
+     * a 13-tap linear-phase FIR restores the top: +-0.3 dB to 18 kHz, -1.7 dB @ 20 kHz */
+    /* mirrored ring: the last 13 samples are always contiguous at h[0..12], no shifting */
+    int ci = m->cmi = m->cmi == 12 ? 0 : m->cmi + 1;
+    m->cmp[ci] = m->cmp[ci + 13] = y;
+    const float *h = &m->cmp[ci + 1];
+    y = CMP[0] * h[6];
+    for (int k = 1; k <= 6; k++) y += CMP[k] * (h[6 - k] + h[6 + k]);
+    return y;
+}
+
+float mackie_tick(Mackie *m, float v)
+{
+    /* halfband interpolation: even = delayed input, odd = halfway sample */
+    /* mirrored rings: the history is always contiguous (oldest first), no shifting */
+    int ui = m->upi = m->upi == 2 * MK_HB - 1 ? 0 : m->upi + 1;
+    m->up[ui] = m->up[ui + 2 * MK_HB] = v;
+    const float *u = &m->up[ui + 1];                        /* 2*MK_HB history, newest last */
+    float even = u[MK_HB - 1], odd = 0.f;
+    for (int k = 0; k < MK_HB; k++) odd += HB[k] * (u[MK_HB - 1 - k] + u[MK_HB + k]);
+    odd *= 2.f;
+    float w0 = run2x(m, even), w1 = run2x(m, odd);
+    /* halfband decimation */
+    const int L = 4 * MK_HB + 2;                           /* history of 2x samples */
+    int di = m->dni = m->dni == L - 1 ? 0 : m->dni + 1;
+    m->dn[di] = m->dn[di + L] = w0;
+    di = m->dni = m->dni == L - 1 ? 0 : m->dni + 1;
+    m->dn[di] = m->dn[di + L] = w1;
+    const float *d = &m->dn[di + 1];
+    const int c = L - 1 - (2 * MK_HB - 1);                 /* centre tap index (odd phase) */
+    float y = 0.5f * d[c];
+    for (int k = 0; k < MK_HB; k++) y += HB[k] * (d[c - 1 - 2 * k] + d[c + 1 + 2 * k]);
+    return y;
 }

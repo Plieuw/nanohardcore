@@ -13,6 +13,9 @@ typedef struct {
     uint16_t off;                    /* offset of the field in Chain */
 } Param;
 
+#ifndef HCUI_PORTRAIT_ONLY
+#define HCUI_PORTRAIT_ONLY 0              /* 1: only the portrait layout (the turned pedal), saves flash */
+#endif
 #define CH10 0x80                    /* marker in Param.cc: send on MIDI channel 10 */
 #define FLT(lbl, cc, kind, member) { lbl, cc, kind, F_FLOAT, (uint16_t)offsetof(Chain, member) }
 #define INT(lbl, cc, kind, member) { lbl, cc, kind, F_INT, (uint16_t)offsetof(Chain, member) }
@@ -444,6 +447,7 @@ static void icon(VecFb *fb, int blk, float x, float y, float w, float h, VecColo
 
 /* Serum-geïnspireerde vector-knop. De schaal blijft een 270-gradenboog;
  * alle punten zijn vaste vectorcoördinaten: geen libm of runtime-trig. */
+#if !HCUI_PORTRAIT_ONLY
 /* 270-graden schaal zoals een echte knop: begint linksonder (7:30), midden boven (12:00,
  * exact 0 bij bipolair), eindigt rechtsonder (4:30); stappen van 15 graden, y omlaag */
 static const float KN_X[19] = { -.7071f,-.8660f,-.9659f,-1.0000f,-.9659f,-.8660f,-.7071f,-.5000f,-.2588f,.0000f,.2588f,.5000f,.7071f,.8660f,.9659f,1.0000f,.9659f,.8660f,.7071f };
@@ -486,6 +490,7 @@ static void knob(VecFb *fb, float x, float y, float r, int v, int selected,
         vec_line(fb, x - 3.f, y + r + 10.f, x + 3.f, y + r + 10.f, c, 1.f);
     }
 }
+#endif
 
 /* sin/cos without libm (freestanding): range-reduced odd/even polynomials, error < 1e-4 */
 static float hsin(float x)
@@ -501,6 +506,7 @@ static float hcos(float x) { return hsin(x + 1.57079633f); }
 
 /* the sequencer: every track as a step strip (one cell = one 16th for every track, so
  * different lengths line up in time) and the chosen track as a euclidean circle */
+#if !HCUI_PORTRAIT_ONLY
 /* the two help lines at the bottom, scaled to fit, never cut */
 /* one help line at the bottom, as large as fits (8 px at most), never cut */
 static void help(VecFb *fb, float W, float H, const char *l)
@@ -591,6 +597,8 @@ static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
     if (!sounding) vec_text(fb, land ? 206.f : gx, land ? 188.f : gy + 2.f * gh + 14.f, 5.f, 0.f, "KLANK VOLGT (909-KIT)", DIM, .9f, 0);
     help(fb, W, H, "A DRUK: SPOOR  B LANG: KLANK");
 }
+
+#endif
 
 /* ---- staand beeld (de unit een kwart slag gedraaid, knoppen onder) ----
  * Onderaan een "dock" met twee kaarten, links A en rechts B, recht boven de knoppen:
@@ -771,7 +779,9 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             }
         }
         dock(u, fb, c, W, H, dc);
-    } else if (u->screen == HCUI_SEQ) {
+    }
+#if !HCUI_PORTRAIT_ONLY                           /* liggend (niet op de gedraaide pedal) */
+    else if (u->screen == HCUI_SEQ) {
         if (c) draw_seq(u, fb, c, W, H);
     } else if (u->screen == HCUI_KIT) {
         /* the chain: the blocks side by side (stacked on a portrait panel) */
@@ -852,6 +862,7 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         e = put_str(e, P[knob_param(u, 0)].label); e = put_str(e, "  B "); put_str(e, P[knob_param(u, 1)].label);
         help(fb, W - 30.f, H, ab);
     }
+#endif
 
     if (c == 0) text_r(fb, W - 8.f, H - 30.f, 7.f, "KETEN START...", MUTED, .8f);
     if (u->msg && now < u->msg_until) {
