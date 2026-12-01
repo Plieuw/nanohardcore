@@ -16,12 +16,19 @@ static float vsqrt(float x)
 static float vclamp(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 static float smooth(float x) { x = vclamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
 
+/* pixel index of picture point (x, y); rot 1: the buffer's column = y, row = w-1-x */
+static inline int pix(const VecFb *fb, int x, int y)
+{
+    return fb->rot ? (fb->w - 1 - x) * fb->stride + y : y * fb->stride + x;
+}
+
 void vec_clear(VecFb *fb)
 {
-    for (int y = 0; y < fb->h; y++) {
-        if (fb->bpp == 32) { uint32_t *r = (uint32_t *)fb->px + y * fb->stride; for (int x = 0; x < fb->w; x++) r[x] = 0xff000000u; }
-        else if (fb->bpp == 24) { uint8_t *r = (uint8_t *)fb->px + 3 * y * fb->stride; for (int x = 0; x < 3 * fb->w; x++) r[x] = 0; }
-        else { uint16_t *r = (uint16_t *)fb->px + y * fb->stride; for (int x = 0; x < fb->w; x++) r[x] = 0; }
+    const int rows = fb->rot ? fb->w : fb->h, cols = fb->rot ? fb->h : fb->w;
+    for (int y = 0; y < rows; y++) {
+        if (fb->bpp == 32) { uint32_t *r = (uint32_t *)fb->px + y * fb->stride; for (int x = 0; x < cols; x++) r[x] = 0xff000000u; }
+        else if (fb->bpp == 24) { uint8_t *r = (uint8_t *)fb->px + 3 * y * fb->stride; for (int x = 0; x < 3 * cols; x++) r[x] = 0; }
+        else { uint16_t *r = (uint16_t *)fb->px + y * fb->stride; for (int x = 0; x < cols; x++) r[x] = 0; }
     }
 }
 
@@ -34,9 +41,10 @@ void vec_clear_rect(VecFb *fb, int x0, int y0, int w, int h)
     if (y1 > fb->h) y1 = fb->h;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) {
-            if (fb->bpp == 32) ((uint32_t *)fb->px)[y * fb->stride + x] = 0xff000000u;
-            else if (fb->bpp == 24) { uint8_t *q = (uint8_t *)fb->px + 3 * (y * fb->stride + x); q[0] = q[1] = q[2] = 0; }
-            else ((uint16_t *)fb->px)[y * fb->stride + x] = 0;
+            int i = pix(fb, x, y);
+            if (fb->bpp == 32) ((uint32_t *)fb->px)[i] = 0xff000000u;
+            else if (fb->bpp == 24) { uint8_t *q = (uint8_t *)fb->px + 3 * i; q[0] = q[1] = q[2] = 0; }
+            else ((uint16_t *)fb->px)[i] = 0;
         }
 }
 
@@ -59,13 +67,13 @@ static void add_light(VecFb *fb, int x, int y, VecColor c, float w)
     float r, g, b;
     uint32_t *p32 = 0; uint16_t *p16 = 0; uint8_t *p24 = 0;
     if (fb->bpp == 24) {
-        p24 = (uint8_t *)fb->px + 3 * (y * fb->stride + x);
+        p24 = (uint8_t *)fb->px + 3 * pix(fb, x, y);
         b = (float)p24[0]; g = (float)p24[1]; r = (float)p24[2];
     } else if (fb->bpp == 32) {
-        p32 = (uint32_t *)fb->px + y * fb->stride + x; uint32_t v = *p32;
+        p32 = (uint32_t *)fb->px + pix(fb, x, y); uint32_t v = *p32;
         r = (float)((v >> 16) & 255); g = (float)((v >> 8) & 255); b = (float)(v & 255);
     } else {
-        p16 = (uint16_t *)fb->px + y * fb->stride + x; unsigned v = *p16;
+        p16 = (uint16_t *)fb->px + pix(fb, x, y); unsigned v = *p16;
         r = (float)((v >> 11) & 31) * (255.f / 31.f);
         g = (float)((v >> 5) & 63) * (255.f / 63.f);
         b = (float)(v & 31) * (255.f / 31.f);

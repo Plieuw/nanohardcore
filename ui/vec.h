@@ -20,6 +20,8 @@ typedef struct {
     void *px;          /* row-major pixels */
     int w, h, stride;  /* stride in pixels */
     int bpp;           /* 16 = RGB565, 24 = RGB888 (bytes B,G,R), 32 = XRGB8888 (0xAARRGGBB); 0 = 16 */
+    int rot;           /* 0: w x h as stored. 1: the panel is turned a quarter turn clockwise:
+                          w x h is the picture as seen, the buffer holds h columns x w rows */
 } VecFb;
 
 typedef struct { uint8_t r, g, b; } VecColor;

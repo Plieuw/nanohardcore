@@ -368,7 +368,7 @@ _, n_take = ui_at(3020)                                   # overname + eerste bo
 _, n_boot = ui_at(3020 + 2000)                            # bootframe op t = 2000
 W_, H_ = fbinfo['w'], fbinfo['h']
 frame = bytes(u.mem_read(FBMEM + W_ * 2 * H_ * pans[-1], W_ * 2 * H_))
-subprocess.run([str(ROOT / 'build/vecshot'), str(ROOT / 'build'), 'p', '2000'], check=True)
+subprocess.run([str(ROOT / 'build/vecshot'), str(ROOT / 'build'), 'r', '2000'], check=True)   # gedraaid paneel
 ref = (ROOT / 'build/boot_02000.ppm').read_bytes()[-W_ * H_ * 3:]
 same = 0
 for i in range(W_ * H_):
