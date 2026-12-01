@@ -491,7 +491,7 @@ void nc_hc_ui_cc(uint8_t cc, uint8_t value)
 {
     uint32_t h = nc_hc_ui_head;
     if (h - nc_hc_ui_tail >= MIDI_Q) { nc_hc_ui_drop++; return; }
-    MidiEv e = { 0xB0, (uint8_t)(cc & 0x7f), (uint8_t)(value & 0x7f), 0 };
+    MidiEv e = { (uint8_t)(cc & 0x80 ? 0xB9 : 0xB0), (uint8_t)(cc & 0x7f), (uint8_t)(value & 0x7f), 0 };   /* 0x80: kit, ch10 */
     ui_q[h % MIDI_Q] = e;
     __asm__ volatile("" ::: "memory");
     nc_hc_ui_head = h + 1;

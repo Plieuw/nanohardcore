@@ -226,6 +226,7 @@ Presets bewaren de patronen en de klokinstellingen mee: het zijn CC's. De kitkla
 - Sequencer: A draaien = HITS, B draaien = LENGTE (B kort: ROTATIE, ACCENT), A kort = volgend spoor, B lang = KLANK.
 - KLANK: A of B draaien = blok (909, SHERMAN, MACKIE, SEQ), B lang = openen, A lang = sequencer.
 - In een blok: A en B staan elk op een eigen parameter (A begint op de eerste, B op de tweede) en lopen met kort drukken over alle pagina's van het blok. Het scherm toont de pagina van de knop die je het laatst gebruikte; onderaan staan beide. A lang = terug naar KLANK.
+- DRUMS (blok 5) heeft een pagina per klank: SD, LT, MT, HT, CP, RS, HH, CYM en CB, met TUNE, TONE/DECAY/SNAPPY/DENSITY en LEVEL. Ze gaan als CC op MIDI-kanaal 10 naar de keten en zitten nog niet in presets.
 - MACKIE heeft alleen GAIN, HI, MID, MID FREQ, LOW en VOLUME. TRIG SENS staat in het 909-blok (pagina TRIG).
 - Kit-routing: de BD en de ingang gaan door de Sherman, de rest van de kit gaat direct naar de Mackie.
 - Het blok SEQ bevat KLOK INGANG, INGANG, KLOK MIDI, INGANG>BD en MIDI UIT CH10.

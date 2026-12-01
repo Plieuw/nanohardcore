@@ -7,7 +7,7 @@ static Chain C;
 static void apply(const HcUiOut *o) { for (int k = 0; k < o->n; k++) chain_midi(&C, 0xB0, o->cc[k], o->val[k]); }
 static int find(const char *lbl, int cc) { for (int i = 0; i < hcui_param_count(); i++) if (hcui_param_cc(i) == cc && !strcmp(hcui_param_label(i), lbl)) return i; return -1; }
 
-#define BLOCKS_PAGES(b) ((b) == HCUI_B_SHERMAN ? 4 : (b) == HCUI_B_909 ? 3 : 1)
+#define BLOCKS_PAGES(b) ((b) == HCUI_B_SHERMAN ? 4 : (b) == HCUI_B_909 ? 3 : (b) == HCUI_B_KIT ? 9 : 1)
 #define STRIDE 336
 static uint16_t B16[STRIDE * 340];
 static uint32_t B32[STRIDE * 340];
@@ -32,19 +32,22 @@ int main(void)
         for (int v = 0; v <= 127; v++) {
             int s = hcui_param_step(&C, i, v > hcui_param_get(&C, i) ? 1 : -1, 1);  /* canonical values */
             (void)s;
-            chain_midi(&C, 0xB0, (uint8_t)cc, (uint8_t)v);
+            uint8_t st = cc & 0x80 ? 0xB9 : 0xB0;                   /* kit voices: channel 10 */
+            chain_midi(&C, st, (uint8_t)(cc & 0x7f), (uint8_t)v);
             int g = hcui_param_get(&C, i);
-            chain_midi(&C, 0xB0, (uint8_t)cc, (uint8_t)g);           /* re-sending what we show */
+            chain_midi(&C, st, (uint8_t)(cc & 0x7f), (uint8_t)g);  /* re-sending what we show */
             if (hcui_param_get(&C, i) != g) { bad++; printf("  instabiel %s v=%d g=%d\n", hcui_param_label(i), v, g); break; }
             char t[16]; hcui_param_text(&C, i, t); if (!vec_has_glyphs(t)) glyph_bad++;
         }
     }
     /* continuous kinds must be exact for every CC */
     int exact_bad = 0;
-    const char *cont[] = { "TRIG SENS", "TUNE", "FREQ 1", "CORRECT 1", "MID", "MID FREQ", "GAIN", "LEVEL" };
+    const char *cont[] = { "TRIG SENS", "TUNE", "FREQ 1", "CORRECT 1", "MID", "MID FREQ", "GAIN", "LEVEL",
+                           "SD TUNE", "HT LEVEL", "CP DENSITY", "HH DECAY", "CYM LEVEL", "CB TONE" };
     for (unsigned k = 0; k < sizeof cont / sizeof *cont; k++) {
         int i = -1; for (int j = 0; j < n; j++) if (!strcmp(hcui_param_label(j), cont[k])) { i = j; break; }
-        for (int v = 0; v <= 127; v++) { chain_midi(&C, 0xB0, (uint8_t)hcui_param_cc(i), (uint8_t)v); if (hcui_param_get(&C, i) != v) { exact_bad++; break; } }
+        int cc = hcui_param_cc(i);
+        for (int v = 0; v <= 127; v++) { chain_midi(&C, cc & 0x80 ? 0xB9 : 0xB0, (uint8_t)(cc & 0x7f), (uint8_t)v); if (hcui_param_get(&C, i) != v) { exact_bad++; break; } }
     }
     printf("params %d unstable %d inexact %d glyphs_missing %d\n", n, bad, exact_bad, glyph_bad);
 
@@ -69,8 +72,8 @@ int main(void)
     printf("sequi home %d hits %d len %d trk %d wrap %d rot %d stay %d kit %d\n", seq_home, hits5, len19, trk1, trk_wrap, rot1, a_home_stays, to_kit);
     /* KLANK: A and B turn pick the block (wraps) */
     SLOW(1, 0); int blk1 = u.block;
-    SLOW(0, -2); int blk_wrap = u.block;                     /* 1 - 2 -> 3 */
-    SLOW(0, -1);                                             /* MACKIE */
+    SLOW(0, -2); int blk_wrap = u.block;                     /* 1 - 2 -> 4 (5 blocks) */
+    SLOW(0, -1); SLOW(0, -1);                                /* MACKIE */
     HOLD(0, 1); int opened = u.screen == HCUI_BLOCK && u.ra == 0 && u.rb == 1;   /* B hold: open; A GAIN, B HI */
     SLOW(0, 1); int lc = C.mk.k_hi > 0.f;                   /* B turn: HI up */
     /* A turn: slow = 1 per count, a quick turn accelerates */
@@ -133,7 +136,7 @@ int main(void)
         VecFb fb = { bpp == 32 ? (void *)(B32 + 4 * STRIDE) : (void *)(B16 + 4 * STRIDE), w, h, STRIDE, bpp, orient >= 2 };
         HcUi v; hcui_init(&v); v.msg = "BYPASS"; v.msg_until = 99999;
         hcui_render(&v, &fb, &C, 10); screens++;
-        for (int b = 0; b < HCUI_BLOCKS; b++) for (int p = 0; p < 4; p++) {
+        for (int b = 0; b < HCUI_BLOCKS; b++) for (int p = 0; p < 9; p++) {
             if (p >= BLOCKS_PAGES(b)) continue;
             v.screen = HCUI_BLOCK; v.block = (uint8_t)b; v.ra = 0; v.rb = 1; v.page = (uint8_t)p; v.row = 0;
             hcui_render(&v, &fb, &C, 10); screens++;
