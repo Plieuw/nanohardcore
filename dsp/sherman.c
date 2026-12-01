@@ -311,6 +311,53 @@ float sherman_tick(Sherman *s, float x)
     }
 
     const float Fc = s->svf_F, ser = s->k_ser, x0 = s->x_prev, xd = xg;
+    /* fast path: both clocks at >= 1 edge per sample and no bleed. Then the drive is
+     * evaluated at the sample boundaries and interpolated to the edges (one tube() per
+     * sample instead of one per edge), the rising edges are walked directly (no event
+     * lists) and the output is the filter state at the sample (no BLEP residual: the
+     * clock images lie above the audio band here). beta17: Sherman was ~60 % of the CPU. */
+    /* the drive at the two sample boundaries; every clock edge interpolates between them
+     * (one tube() pair per sample instead of one per edge; beta17) */
+    float d0, d1;
+    {
+        float u0 = x0 * (1.f / VK_IN), u1 = xd * (1.f / VK_IN);
+        if (rho > 0.f) {
+            if (u0 < 0.f) u0 *= nsc;
+            if (u1 < 0.f) u1 *= nsc;
+            rsum += u1; rcnt++;
+            u0 -= rdc; u1 -= rdc;
+        }
+        d0 = (tube(u0 + bsh) - od0) * (VK_IN * OD_OUT); d1 = (tube(u1 + bsh) - od0) * (VK_IN * OD_OUT);
+        if (g2 > 1.f) { d0 = hardclip(d0 * g2); d1 = hardclip(d1 * g2); }
+        d0 *= lim; d1 *= lim;
+    }
+    const float dd = d1 - d0;
+    if (!edges0 && !edges1 && p1[0] - p0[0] >= per[0] && p1[1] - p0[1] >= per[1]) {
+        float inv0 = 1.f / (p1[0] - p0[0]), inv1 = 1.f / (p1[1] - p0[1]);
+        float tr0 = (float)(mx_floor(p0[0] / per[0]) + 1) * per[0];
+        float tr1 = (float)(mx_floor(p0[1] / per[1]) + 1) * per[1];
+        for (int guard = 0; guard < SH_MAXEV; guard++) {
+            float t0 = tr0 <= p1[0] ? (tr0 - p0[0]) * inv0 : 2.f;
+            float t1 = tr1 <= p1[1] ? (tr1 - p0[1]) * inv1 : 2.f;
+            if (t0 > 1.f && t1 > 1.f) break;
+            int k = t1 <= t0;                          /* ties: filter 2 first */
+            ShFilter *f = &s->f[k];
+            float xin = d0 + dd * (k ? t1 : t0);
+            if (k) { xin = (1.f - ser) * xin + ser * s->f[0].y; tr1 += per[1]; } else tr0 += per[0];
+            f->lp = sc_lim(f->lp + Fc * f->bp);
+            f->hp = xin - f->lp - f->dq * f->bp;
+            f->bp = sc_lim(f->bp + Fc * f->hp);
+            f->y = filt_out(f);
+        }
+        s->x_prev = xd;
+        if (rho <= 0.f) s->rect_dc = 0.f;
+        else if (rcnt) { float m = rsum / (float)rcnt; s->rect_dc = m + s->a_rdc * (s->rect_dc - m); }
+        for (int k = 0; k < 2; k++) s->f[k].res_next = 0.f;
+        float y = (1.f - ser) * (s->f[0].y + s->f[0].bl * s->f[0].clk) + s->f[1].y + s->f[1].bl * s->f[1].clk;
+        float yo = s->a_dc * (s->dc_y1 + y - s->dc_x1);
+        s->dc_x1 = y; s->dc_y1 = yo;
+        return yo;
+    }
     int i0 = 0, i1 = 0;
     while (i0 < n0 || i1 < n1) {
         Ev *e;
@@ -321,15 +368,7 @@ float sherman_tick(Sherman *s, float x)
         float wp = 0.5f * d * d, wc = -0.5f * (1.f - d) * (1.f - d);
         float delta;
         if (e->rise) {
-            float ui = (x0 + (xd - x0) * e->t) * (1.f / VK_IN);
-            if (rho > 0.f) {                   /* rectifier ahead of the drive stages */
-                if (ui < 0.f) ui *= nsc;
-                rsum += ui; rcnt++;
-                ui -= rdc;                     /* coupling cap: remove the rectifier's DC */
-            }
-            float xin = (tube(ui + bsh) - od0) * (VK_IN * OD_OUT);
-            if (g2 > 1.f) xin = hardclip(xin * g2);
-            xin *= lim;
+            float xin = d0 + dd * e->t;        /* drive (rectifier, tube, OVER, LIMIT) interpolated */
             if (e->k == 1) xin = (1.f - ser) * xin + ser * s->f[0].y;
             f->lp = sc_lim(f->lp + Fc * f->bp);
             f->hp = xin - f->lp - f->dq * f->bp;

@@ -150,7 +150,7 @@ CC 120–127 zijn in de MIDI-standaard kanaalmodusberichten (All Sound Off, Rese
 
 | CC | functie |
 |---|---|
-| 114 | triggergevoeligheid (−20…−60 dBFS) |
+| 114 | triggergevoeligheid (−20…−75 dBFS; pulsen van beide polariteiten) |
 | 115 | hold-off (15…265 ms) |
 | 116 | thru (dry input in de Sherman) |
 

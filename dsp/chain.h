@@ -44,6 +44,7 @@ typedef struct {
     /* input classifier (sequencer clock): comparator, the event being measured, and the
      * clock-or-trigger vote over the last square events (bit = 1: clock) */
     uint8_t ic_high, ic_on, ic_sq, ic_votes, ic_nvotes, ic_pending;
+    int8_t  ic_pol;                 /* polarity of the input pulses (0 = not yet seen, +-1) */
     uint32_t ic_n, ic_tpk, ic_sq_age;   /* ic_sq_age: samples since the last square event */
     float ic_peak;
     float k_acc_amt; int acc_fixed;
