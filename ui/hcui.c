@@ -13,6 +13,7 @@ typedef struct {
     uint16_t off;                    /* offset of the field in Chain */
 } Param;
 
+#define CH10 0x80                    /* marker in Param.cc: send on MIDI channel 10 */
 #define FLT(lbl, cc, kind, member) { lbl, cc, kind, F_FLOAT, (uint16_t)offsetof(Chain, member) }
 #define INT(lbl, cc, kind, member) { lbl, cc, kind, F_INT, (uint16_t)offsetof(Chain, member) }
 #define U8(lbl, cc, kind, member) { lbl, cc, kind, F_U8, (uint16_t)offsetof(Chain, member) }
@@ -57,17 +58,37 @@ static const Param P[] = {
     U8("KLOK MIDI", SEQ_CC_CLK_MIDI, K_UBOOL, seq.clk_midi), U8("INGANG>BD", SEQ_CC_IN_BD, K_UBOOL, seq.in_bd),
     /* 70 */
     U8("MIDI UIT CH10", SEQ_CC_MIDI_OUT, K_UBOOL, seq.midi_out),
+    /* 71 DRUMS: the 909 kit voices. CC | CH10: sent on MIDI channel 10 (CC 32-63 on other
+     * channels are the sequencer tracks); not in presets yet */
+    FLT("SD TUNE", 32 | CH10, K_LIN, sd.k_tune),   FLT("SD TONE", 33 | CH10, K_LIN, sd.k_tone),
+    FLT("SD SNAPPY", 34 | CH10, K_LIN, sd.k_snappy), FLT("SD LEVEL", 35 | CH10, K_LIN, sd.k_level),
+    FLT("LT TUNE", 52 | CH10, K_LIN, tom.tune[0]), FLT("LT DECAY", 53 | CH10, K_LIN, tom.decay[0]),
+    FLT("LT LEVEL", 54 | CH10, K_LIN, tom.level[0]),
+    FLT("MT TUNE", 55 | CH10, K_LIN, tom.tune[1]), FLT("MT DECAY", 56 | CH10, K_LIN, tom.decay[1]),
+    FLT("MT LEVEL", 57 | CH10, K_LIN, tom.level[1]),
+    FLT("HT TUNE", 58 | CH10, K_LIN, tom.tune[2]), FLT("HT DECAY", 59 | CH10, K_LIN, tom.decay[2]),
+    FLT("HT LEVEL", 43 | CH10, K_LIN, tom.level[2]),
+    FLT("CP TONE", 48 | CH10, K_LIN, clap.tone),   FLT("CP DECAY", 49 | CH10, K_LIN, clap.decay),
+    FLT("CP DENSITY", 50 | CH10, K_LIN, clap.density), FLT("CP LEVEL", 51 | CH10, K_LIN, clap.level),
+    FLT("RS TUNE", 44 | CH10, K_LIN, rs.tune),     FLT("RS TONE", 45 | CH10, K_LIN, rs.tone),
+    FLT("RS DECAY", 46 | CH10, K_LIN, rs.decay),   FLT("RS LEVEL", 47 | CH10, K_LIN, rs.level),
+    FLT("HH TUNE", 60 | CH10, K_LIN, hh.tune),     FLT("HH DECAY", 61 | CH10, K_LIN, hh.decay),
+    FLT("HH TONE", 62 | CH10, K_LIN, hh.tone),     FLT("HH LEVEL", 63 | CH10, K_LIN, hh.level),
+    FLT("CYM TUNE", 64, K_LIN, cym.tune),          FLT("CYM DECAY", 65, K_LIN, cym.decay),
+    FLT("CYM TONE", 66, K_LIN, cym.tone),          FLT("CYM LEVEL", 67, K_LIN, cym.level),
+    FLT("CB TUNE", 68, K_LIN, cb.tune),            FLT("CB DECAY", 69, K_LIN, cb.decay),
+    FLT("CB TONE", 70, K_LIN, cb.tone),
 };
 #define NP ((int)(sizeof P / sizeof P[0]))
 #define SEQ_P0 34
-_Static_assert(sizeof P / sizeof P[0] <= 96, "def[] te klein");
+_Static_assert(sizeof P / sizeof P[0] <= 128, "def[] te klein");
 static const uint8_t INMODE_CC[SEQ_IN_MODES] = { 0, 32, 64, 96, 127 };
 static const char *const INMODE_TXT[SEQ_IN_MODES] = { "AUTO", "PULS", "PULS 24", "AUDIO X1", "AUDIO X4" };
 static const char *const TRACK[SEQ_TRACKS] = { "BD", "SD", "LT", "MT", "HT", "CP", "CH", "OH" };
 #define TRACKS_SOUNDING SEQ_TRACKS   /* every track plays its 909 voice */
 
 typedef struct { const char *name; uint8_t first, count; } Page;
-typedef struct { const char *name, *tag; VecColor color; uint8_t npages; Page pages[4]; } Block;
+typedef struct { const char *name, *tag; VecColor color; uint8_t npages; Page pages[9]; } Block;
 
 static const Block BLOCKS[HCUI_BLOCKS] = {
     { "909", "909", { 255, 106, 43 }, 3, { { "1", 1, 4 }, { "2", 5, 4 }, { "TRIG", 0, 1 } } },
@@ -75,8 +96,11 @@ static const Block BLOCKS[HCUI_BLOCKS] = {
       { { "F1", 9, 5 }, { "F2", 14, 6 }, { "ADSR", 20, 4 }, { "IN", 24, 4 } } },
     { "MACKIE", "MACKIE", { 57, 194, 176 }, 1, { { "STRIP", 28, 6 } } },
     { "SEQ", "SEQ", { 150, 120, 255 }, 1, { { "KLOK", 66, 5 } } },
+    { "DRUMS", "DRUMS", { 255, 92, 120 }, 9,
+      { { "SD", 71, 4 }, { "LT", 75, 3 }, { "MT", 78, 3 }, { "HT", 81, 3 }, { "CP", 84, 4 },
+        { "RS", 88, 4 }, { "HH", 92, 4 }, { "CYM", 96, 4 }, { "CB", 100, 3 } } },
 };
-static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28, 67 };   /* value shown per block */
+static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28, 67, 74 };   /* value shown per block */
 #define SEQ_COLOR (BLOCKS[HCUI_B_SEQ].color)
 
 int hcui_param_count(void) { return NP; }
@@ -396,6 +420,14 @@ static void icon(VecFb *fb, int blk, float x, float y, float w, float h, VecColo
     } else if (blk == HCUI_B_MACKIE) {
         static const float LV[5] = { .2f, .55f, .9f, .4f, .7f };
         for (int k = 0; k < 5; k++) { float bx = x + w * (.1f + .2f * (float)k); vec_line(fb, bx, y + h, bx, y + h * (1.f - LV[k]), c, I); }
+    } else if (blk == HCUI_B_KIT) {                   /* a hi-hat and a snare */
+        vec_line(fb, x + w * .1f, y + h * .25f, x + w * .55f, y + h * .2f, c, I);
+        vec_line(fb, x + w * .1f, y + h * .35f, x + w * .55f, y + h * .3f, c, I);
+        vec_line(fb, x + w * .32f, y + h * .3f, x + w * .32f, y + h, c, I * .7f);
+        vec_line(fb, x + w * .6f, y + h * .6f, x + w * .95f, y + h * .6f, c, I);
+        vec_line(fb, x + w * .6f, y + h * .95f, x + w * .95f, y + h * .95f, c, I);
+        vec_line(fb, x + w * .6f, y + h * .6f, x + w * .6f, y + h * .95f, c, I);
+        vec_line(fb, x + w * .95f, y + h * .6f, x + w * .95f, y + h * .95f, c, I);
     } else if (blk == HCUI_B_SEQ) {                   /* E(5,8) as a polygon in a circle */
         static const float EX[8] = { 0.f, .7071f, 1.f, .7071f, 0.f, -.7071f, -1.f, -.7071f };
         static const int HIT[5] = { 0, 2, 3, 5, 6 };
@@ -727,7 +759,7 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         if (u->screen == HCUI_SEQ) draw_seq_p(u, fb, c, W, H);
         else if (u->screen == HCUI_BLOCK) draw_block_p(u, fb, c, W, H);
         else {                                         /* KLANK: de blokken onder elkaar */
-            float by0 = 28.f, gap = 5.f, bh = (H - DOCK_H - 16.f - by0 - 3.f * gap) / (float)HCUI_BLOCKS;
+            float by0 = 28.f, gap = 5.f, bh = (H - DOCK_H - 16.f - by0 - (float)(HCUI_BLOCKS - 1) * gap) / (float)HCUI_BLOCKS;
             for (int k = 0; k < HCUI_BLOCKS; k++) {
                 const Block *bk = &BLOCKS[k];
                 float y = by0 + (bh + gap) * (float)k; int f = k == u->block;

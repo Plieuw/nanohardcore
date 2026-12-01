@@ -207,7 +207,7 @@ check("ui: every label and value has vector glyphs", m.group(4) == "0", m.group(
 g = dict(re.findall(r"(\w+) (-?\d+)", re.search(r"gestures (.*)", o).group(1)))
 check("ui: A turn slow = 1/count, quick turn accelerates to 2 and 4", g["slow"] == "5" and g["fast"] == "32", f"5 langzaam -> {g['slow']}, 12 snel -> {g['fast']}")
 check("ui: B press = B to the next parameter, no value change", g["press_nochange"] == "1", g["press_nochange"])
-check("ui: KLANK: A and B turn pick the block (wraps over 4)", g["blk"] == "1" and g["wrap"] == "3", f"{g['blk']} / {g['wrap']}")
+check("ui: KLANK: A and B turn pick the block (wraps over 5)", g["blk"] == "1" and g["wrap"] == "4", f"{g['blk']} / {g['wrap']}")
 q = dict(re.findall(r"(\w+) (\d+)", re.search(r"sequi .*", o).group(0)))
 check("ui: home is the sequencer; A = HITS, B = LENGTE", q["home"] == "1" and q["hits"] == "1" and q["len"] == "1", f"{q['hits']}/{q['len']}")
 check("ui: sequencer: A press = next track (wraps), B press = ROT", q["trk"] == "1" and q["wrap"] == "0" and q["rot"] == "1", f"{q['trk']}/{q['wrap']}/{q['rot']}")
