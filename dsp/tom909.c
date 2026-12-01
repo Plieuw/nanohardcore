@@ -6,6 +6,7 @@ static const float TOM_BASE[TOM_N] = { 78.f, 118.f, 165.f };
 void tom909_init(TOM909 *t, MetalBank *bank, float fs)
 {
     t->fs = fs > 1.f ? fs : 48000.f;
+    t->inv_fs = 1.f / t->fs;
     t->bank = bank;
     t->lfsr = 0xA5A5A5A5u;
     t->a_noise_lp = mx_exp(-2.f * MX_PI * 2800.f / t->fs);
@@ -46,7 +47,7 @@ float tom909_tick(TOM909 *t)
     for (int i = 0; i < TOM_N; i++) {
         if (t->env[i] < 1e-5f) { t->env[i] = 0.f; continue; }
         float freq = t->base_hz[i] * (1.f + 0.55f * t->pitch_env[i]);
-        t->phase[i] += freq / t->fs;
+        t->phase[i] += freq * t->inv_fs;
         if (t->phase[i] >= 1.f) t->phase[i] -= 1.f;
         float tri = t->phase[i] < 0.5f ? t->phase[i] * 4.f - 1.f : 3.f - t->phase[i] * 4.f;
         float body = tri - tri * tri * tri * 0.28f;

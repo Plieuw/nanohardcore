@@ -5,7 +5,7 @@
 #include "metal909.h"
 #define TOM_N 3
 typedef struct {
-    float fs;
+    float fs, inv_fs;
     MetalBank *bank;          /* shared noise; may be NULL → local fallback */
     uint32_t lfsr;            /* only if bank == NULL */
     float tune[TOM_N], decay[TOM_N], level[TOM_N];
