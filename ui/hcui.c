@@ -23,7 +23,7 @@ typedef struct {
  * block of its own any more: only its sensitivity is on the home screen (B). Hold-off,
  * minimum gate, thru and the input mode stay MIDI-only (CC 115, 82, 116, 3). The Sherman
  * pages follow the Filterbank 2 panel; the model-only controls (clock bleed, clock ratio,
- * ADSR speed) and the Mackie PAN/MUTE are MIDI-only (CC 90, 106, 5, 18, 19). */
+ * ADSR speed) are MIDI-only (CC 90, 106, 5). The Mackie is GAIN, EQ and VOLUME only. */
 static const Param P[] = {
     /* 0  home: trigger sensitivity */
     FLT("TRIG SENS", 114, K_LIN, k_sens),
@@ -46,26 +46,20 @@ static const Param P[] = {
     /* 24 SHERMAN IN / ROUTING */
     FLT("INPUT", 24, K_LIN, sh.k_in),    INT("HI", 80, K_HI3, sh.hi_sw),
     INT("LIMIT", 81, K_BOOL, sh.limit),  FLT("PAR-SER", 87, K_LIN, sh.k_ser),
-    /* 28 MACKIE (channel strip order) */
-    FLT("TRIM", 107, K_LIN, mk.k_trim),  INT("LOW CUT", 108, K_BOOL, mk.lowcut),
-    FLT("HI", 111, K_PM, mk.k_hi),       FLT("MID", 110, K_PM, mk.k_mid),
-    FLT("MID FREQ", 9, K_MIDF, mk.k_midf), FLT("LOW", 109, K_PM, mk.k_lo),
-    FLT("GAIN", 112, K_LIN, mk.k_gain),
-    /* 35 MACKIE OUT */
-    FLT("MAIN", 113, K_LIN, mk.k_main),  FLT("OUT", 117, K_LIN, k_out),
-    FLT("LINE", 118, K_LIN, k_line),     INT("AUTO LVL", 119, K_BOOL, autolvl),
-    /* 39 sequencer: per track LENGTE HITS ROTATIE ACCENT (index 39 + 4*track + param) */
+    /* 28 MACKIE: on the panel only GAIN (= TRIM, the drive), the EQ and VOLUME (= MAIN MIX) */
+    FLT("GAIN", 107, K_LIN, mk.k_trim),  FLT("HI", 111, K_PM, mk.k_hi),
+    FLT("MID", 110, K_PM, mk.k_mid),     FLT("MID FREQ", 9, K_MIDF, mk.k_midf),
+    FLT("LOW", 109, K_PM, mk.k_lo),      FLT("VOLUME", 113, K_LIN, mk.k_main),
+    /* 34 sequencer: per track LENGTE HITS ROTATIE ACCENT (index 34 + 4*track + param) */
     SEQT(0), SEQT(1), SEQT(2), SEQT(3), SEQT(4), SEQT(5), SEQT(6), SEQT(7),
-    /* 71 SEQ KLOK */
+    /* 66 SEQ KLOK */
     U8("KLOK INGANG", SEQ_CC_CLK_IN, K_UBOOL, seq.clk_in), U8("INGANG", SEQ_CC_IN_MODE, K_MULT, seq.in_mode),
     U8("KLOK MIDI", SEQ_CC_CLK_MIDI, K_UBOOL, seq.clk_midi), U8("INGANG>BD", SEQ_CC_IN_BD, K_UBOOL, seq.in_bd),
-    /* 75 */
+    /* 70 */
     U8("MIDI UIT CH10", SEQ_CC_MIDI_OUT, K_UBOOL, seq.midi_out),
-    /* 76 MACKIE ROUTE: kit through the Sherman (else straight to the Mackie), 2x oversampling */
-    INT("KIT>SHERMAN", 91, K_BOOL, kit_sh), INT("MACKIE 2X", 92, K_BOOL, mk.hq),
 };
 #define NP ((int)(sizeof P / sizeof P[0]))
-#define SEQ_P0 39
+#define SEQ_P0 34
 _Static_assert(sizeof P / sizeof P[0] <= 96, "def[] te klein");
 static const uint8_t INMODE_CC[SEQ_IN_MODES] = { 0, 32, 64, 96, 127 };
 static const char *const INMODE_TXT[SEQ_IN_MODES] = { "AUTO", "PULS", "PULS 24", "AUDIO X1", "AUDIO X4" };
@@ -76,16 +70,14 @@ typedef struct { const char *name; uint8_t first, count; } Page;
 typedef struct { const char *name, *tag; VecColor color; uint8_t npages; Page pages[4]; } Block;
 
 static const Block BLOCKS[HCUI_BLOCKS] = {
-    { "909", "909", { 255, 106, 43 }, 2, { { "1", 1, 4 }, { "2", 5, 4 } } },
+    { "909", "909", { 255, 106, 43 }, 3, { { "1", 1, 4 }, { "2", 5, 4 }, { "TRIG", 0, 1 } } },
     { "SHERMAN", "SHRMN", { 242, 194, 48 }, 4,
       { { "F1", 9, 5 }, { "F2", 14, 6 }, { "ADSR", 20, 4 }, { "IN", 24, 4 } } },
-    { "MACKIE", "MACKIE", { 57, 194, 176 }, 3, { { "STRIP", 28, 7 }, { "UIT", 35, 4 }, { "ROUTE", 76, 2 } } },
-    { "SEQ", "SEQ", { 150, 120, 255 }, 1, { { "KLOK", 71, 5 } } },
+    { "MACKIE", "MACKIE", { 57, 194, 176 }, 1, { { "STRIP", 28, 6 } } },
+    { "SEQ", "SEQ", { 150, 120, 255 }, 1, { { "KLOK", 66, 5 } } },
 };
-#define MACRO 0                      /* TRIG SENS: B on the KIT screen */
-static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28, 72 };   /* value shown per block */
+static const uint8_t HOME_KEY[HCUI_BLOCKS] = { 2, 9, 28, 67 };   /* value shown per block */
 #define SEQ_COLOR (BLOCKS[HCUI_B_SEQ].color)
-#define TRIG_COLOR ((VecColor){ 232, 230, 225 })
 
 int hcui_param_count(void) { return NP; }
 const char *hcui_param_label(int i) { return i >= 0 && i < NP ? P[i].label : ""; }
@@ -197,13 +189,34 @@ static void emit(HcUiOut *o, int cc, int v)
     if (o->n < HCUI_MAX_OUT) { o->cc[o->n] = (uint8_t)cc; o->val[o->n] = (uint8_t)v; o->n++; }
 }
 
-static int sel_param(const HcUi *u)
+/* a block's controls in page order, as one list */
+static int blk_n(int b) { int n = 0; for (int p = 0; p < BLOCKS[b].npages; p++) n += BLOCKS[b].pages[p].count; return n; }
+static int blk_pi(int b, int k, int *page, int *row)
 {
-    if (u->screen == HCUI_SEQ) return SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + (u->sparam & 3);
-    if (u->screen == HCUI_KIT) return MACRO;
-    const Page *pg = &BLOCKS[u->block].pages[u->page];
-    return pg->first + (u->row < pg->count ? u->row : 0);
+    const Block *bk = &BLOCKS[b];
+    for (int p = 0; p < bk->npages; p++) {
+        if (k < bk->pages[p].count) { if (page) *page = p; if (row) *row = k; return bk->pages[p].first + k; }
+        k -= bk->pages[p].count;
+    }
+    if (page) *page = 0;
+    if (row) *row = 0;
+    return bk->pages[0].first;
 }
+/* the parameter under a knob (0 = A, 1 = B); -1 on the KLANK screen */
+static int knob_param(const HcUi *u, int which)
+{
+    if (u->screen == HCUI_SEQ) return SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + (which ? (u->sparam & 3) : 1);
+    if (u->screen == HCUI_KIT) return -1;
+    return blk_pi(u->block, which ? u->rb : u->ra, 0, 0);
+}
+static void show_knob(HcUi *u, int which)          /* show the page of that knob's parameter */
+{
+    int pg, row;
+    u->last = (uint8_t)which;
+    blk_pi(u->block, which ? u->rb : u->ra, &pg, &row);
+    u->page = (uint8_t)pg; u->row = (uint8_t)row;
+}
+static int sel_param(const HcUi *u) { int i = knob_param(u, u->last); return i < 0 ? 0 : i; }
 
 static void say(HcUi *u, uint32_t now, const char *m) { u->msg = m; u->msg_until = now + 1200u; }
 
@@ -218,27 +231,48 @@ static void preset_say(HcUi *u, uint32_t now, const char *head)
     say(u, now, u->preset_msg);
 }
 
-static void act_a_turn(HcUi *u, int d)
+static void pick_block(HcUi *u, int d)
 {
-    if (u->screen == HCUI_SEQ) { int t = ((int)u->trk + d) % SEQ_TRACKS; u->trk = (uint8_t)(t < 0 ? t + SEQ_TRACKS : t); }
-    else if (u->screen == HCUI_KIT) { int b = ((int)u->block + d) % HCUI_BLOCKS; u->block = (uint8_t)(b < 0 ? b + HCUI_BLOCKS : b); }
-    else { int n = BLOCKS[u->block].pages[u->page].count, r = (int)u->row + d; u->row = (uint8_t)(r < 0 ? 0 : r >= n ? n - 1 : r); }
+    int b = ((int)u->block + d) % HCUI_BLOCKS; u->block = (uint8_t)(b < 0 ? b + HCUI_BLOCKS : b);
 }
-static void act_a_press(HcUi *u)
+/* short press: that knob to the next parameter */
+static void next_param(HcUi *u, int which)
 {
-    if (u->screen == HCUI_SEQ) u->sparam = (uint8_t)((u->sparam + 1) & 3);
-    else if (u->screen == HCUI_KIT) { u->screen = HCUI_BLOCK; u->page = 0; u->row = 0; }
-    else { u->page = (uint8_t)((u->page + 1) % BLOCKS[u->block].npages); u->row = 0; }
+    if (u->screen == HCUI_SEQ) {
+        if (which) u->sparam = (uint8_t)(u->sparam == 0 ? 2 : u->sparam == 2 ? 3 : 0);   /* LEN ROT ACC */
+        else u->trk = (uint8_t)((u->trk + 1) % SEQ_TRACKS);
+    } else if (u->screen == HCUI_BLOCK) {
+        int n = blk_n(u->block);
+        if (which) u->rb = (uint8_t)((u->rb + 1) % n); else u->ra = (uint8_t)((u->ra + 1) % n);
+        show_knob(u, which);
+    }
+}
+static void open_block(HcUi *u)
+{
+    int n = blk_n(u->block);
+    u->screen = HCUI_BLOCK; u->ra = 0; u->rb = (uint8_t)(n > 1 ? 1 : 0); show_knob(u, 0);
 }
 
 /* B turns slowly = steps of 1 (fine, every CC value reachable); a quick turn speeds up
  * to 2 and then 4 per count. No mode to remember and nothing on the screen to check. */
-int hcui_accel(HcUi *u, uint32_t now)
+static int accel(uint8_t *run, uint32_t *last, uint32_t now)
 {
-    if (now - u->b_last <= HCUI_ACCEL_GAP_MS) { if (u->b_run < 255) u->b_run++; }
-    else u->b_run = 0;
-    u->b_last = now;
-    return u->b_run >= 8 ? 4 : u->b_run >= 3 ? 2 : 1;
+    if (now - *last <= HCUI_ACCEL_GAP_MS) { if (*run < 255) (*run)++; }
+    else *run = 0;
+    *last = now;
+    return *run >= 8 ? 4 : *run >= 3 ? 2 : 1;
+}
+int hcui_accel(HcUi *u, uint32_t now) { return accel(&u->b_run, &u->b_last, now); }
+
+/* a turn of knob which (0 A, 1 B): a value, or on KLANK the block */
+static void turn(HcUi *u, const Chain *c, uint32_t now, int which, int d, HcUiOut *out)
+{
+    if (u->screen == HCUI_KIT) { pick_block(u, d); return; }
+    if (!c) return;
+    int i = knob_param(u, which);
+    int step = which ? accel(&u->b_run, &u->b_last, now) : accel(&u->a_run, &u->a_last, now);
+    emit(out, P[i].cc, hcui_param_step(c, i, d, step));
+    if (u->screen == HCUI_BLOCK && u->last != which) show_knob(u, which);
 }
 
 void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, int b, HcUiOut *out)
@@ -259,13 +293,9 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
         }
         da = 0; db = 0;
     }
-    /* turns */
-    if (da && !u->combo) { act_a_turn(u, da); u->dirty = 1; }
-    if (db && c && !u->combo) {
-        int i = sel_param(u);
-        int v = hcui_param_step(c, i, db, hcui_accel(u, now));
-        emit(out, P[i].cc, v); u->dirty = 1;
-    }
+    /* turns: A and B each turn their own parameter */
+    if (da && !u->combo) { turn(u, c, now, 0, da, out); u->dirty = 1; }
+    if (db && !u->combo) { turn(u, c, now, 1, db, out); u->dirty = 1; }
     /* buttons: edges, long presses, the A+B combination */
     int was_a = u->a_down, was_b = u->b_down;
     if (a && !was_a) { u->a_down = 1; u->a_t0 = now; u->a_long = 0; }
@@ -302,32 +332,22 @@ void hcui_input(HcUi *u, const Chain *c, uint32_t now, int da, int db, int a, in
         }
         return;
     }
+    /* short = that knob's next parameter; A hold = back (to the sequencer), B hold = deeper */
     if (u->a_down) {
-        if (!u->a_long && now - u->a_t0 >= HCUI_HOLD_MS) {   /* one level up; KIT <-> SEQ */
-            u->a_long = 1; u->screen = u->screen == HCUI_KIT ? HCUI_SEQ : HCUI_KIT; u->dirty = 1;
+        if (!u->a_long && now - u->a_t0 >= HCUI_HOLD_MS) {
+            u->a_long = 1; u->dirty = 1;
+            if (u->screen == HCUI_BLOCK) u->screen = HCUI_KIT;
+            else if (u->screen == HCUI_KIT) u->screen = HCUI_SEQ;
         }
-        if (!a) { u->a_down = 0; if (!u->a_long) { act_a_press(u); u->dirty = 1; } }
+        if (!a) { u->a_down = 0; if (!u->a_long) { next_param(u, 0); u->dirty = 1; } }
     }
     if (u->b_down) {
-        int i = sel_param(u);
         if (!u->b_long && now - u->b_t0 >= HCUI_HOLD_MS) {
-            u->b_long = 1;
-            if (c && u->have_def) emit(out, P[i].cc, P[i].kind == K_PM ? 64 : u->def[i]);
-            u->dirty = 1;
+            u->b_long = 1; u->dirty = 1;
+            if (u->screen == HCUI_SEQ) u->screen = HCUI_KIT;
+            else if (u->screen == HCUI_KIT) open_block(u);
         }
-        if (!b) {
-            u->b_down = 0;
-            if (!u->b_long) {
-                if (u->screen == HCUI_SEQ) {       /* sequencer: B press = every track to step 1 */
-                    emit(out, SEQ_CC_RESET, 127); say(u, now, "STAP 1");
-                } else if (c && is_switch(i)) {
-                    int v = hcui_param_get(c, i), k = P[i].kind;
-                    if (k == K_MULT) emit(out, P[i].cc, INMODE_CC[(u8get(c, i) + 1) % SEQ_IN_MODES]);
-                    else emit(out, P[i].cc, k == K_HI3 ? (v < 43 ? 64 : v < 86 ? 127 : 0) : (v ? 0 : 127));
-                }
-                u->dirty = 1;
-            }
-        }
+        if (!b) { u->b_down = 0; if (!u->b_long) { next_param(u, 1); u->dirty = 1; } }
     }
 }
 
@@ -335,7 +355,7 @@ uint32_t hcui_signature(const HcUi *u, const Chain *c, uint32_t now)
 {
     uint32_t h = 2166136261u;
 #define MIX(x) (h = (h ^ (uint32_t)(x)) * 16777619u)
-    MIX(u->screen); MIX(u->block); MIX(u->page); MIX(u->row); MIX(u->bypass);
+    MIX(u->screen); MIX(u->block); MIX(u->page); MIX(u->row); MIX(u->bypass); MIX(u->ra); MIX(u->rb);
     MIX(c != 0); MIX(u->msg && now < u->msg_until); MIX((uintptr_t)u->msg); MIX(u->cpu_pm); MIX(u->power_pm / 25u);
     MIX(u->pmode); MIX(u->preset_slot); MIX(u->preset_filled);
     if (c) {
@@ -364,14 +384,6 @@ static void text_r(VecFb *fb, float xr, float y, float h, const char *s, VecColo
     vec_text(fb, xr - vec_text_width(s, h), y, h, 0.f, s, c, I, 0);
 }
 /* value bar: track + level, bipolar from the centre */
-static void bar(VecFb *fb, float x, float y, float w, int v, int bipolar, VecColor c, float I)
-{
-    vec_line(fb, x, y, x + w, y, DIM, .5f);
-    float p = x + w * (float)v / 127.f;
-    if (bipolar) { float m = x + w * .5f; vec_line(fb, m, y - 2.f, m, y + 2.f, MUTED, .6f); vec_line(fb, m, y, p, y, c, I); }
-    else vec_line(fb, x, y, p, y, c, I);
-    vec_line(fb, p, y - 3.f, p, y + 3.f, TXT, I);
-}
 
 /* small vector pictures for the home screen, in a w x h box */
 static void icon(VecFb *fb, int blk, float x, float y, float w, float h, VecColor c, float I)
@@ -458,6 +470,17 @@ static float hcos(float x) { return hsin(x + 1.57079633f); }
 
 /* the sequencer: every track as a step strip (one cell = one 16th for every track, so
  * different lengths line up in time) and the chosen track as a euclidean circle */
+/* the two help lines at the bottom, scaled to fit, never cut */
+static void help(VecFb *fb, float W, float H, const char *l1, const char *l2)
+{
+    const char *l[2] = { l1, l2 };
+    for (int k = 0; k < 2; k++) {
+        float hs = 6.f, tw = vec_text_width(l[k], hs);
+        if (tw > W - 10.f) hs *= (W - 10.f) / tw;
+        vec_text(fb, 5.f, H - 25.f + 10.f * (float)k, hs, 0.f, l[k], MUTED, .72f, 0);
+    }
+}
+
 static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
 {
     const int land = W >= H;
@@ -512,9 +535,10 @@ static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
     static const char *const LBL[4] = { "LEN", "HITS", "ROT", "ACC" };
     float gx = land ? 206.f : 116.f, gy = land ? 134.f : cy - 40.f, gw = land ? 54.f : 60.f, gh = 26.f;
     for (int p = 0; p < 4; p++) {
-        int pi = SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + p, s = p == u->sparam;
+        int pi = SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + p, isa = p == 1, isb = p == u->sparam, s = isa || isb;
         float x = gx + gw * (float)(p % 2), y = gy + gh * (float)(p / 2);
         if (s) rect(fb, x, y, gw - 4.f, gh - 4.f, col, 1.f);
+        if (s) text_r(fb, x + gw - 8.f, y + 2.f, 6.f, isa ? "A" : "B", col, 1.f);
         vec_text(fb, x + 4.f, y + 2.f, 7.f, 0.f, LBL[p], s ? TXT : MUTED, .9f, 0);
         hcui_param_text(c, pi, v);
         text_r(fb, x + gw - 8.f, y + 10.f, 9.f, v, s ? TXT : MUTED, 1.f);
@@ -536,16 +560,7 @@ static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
     if (land) text_r(fb, W - 6.f, 26.f, 6.f, ck, MUTED, .8f);
     else vec_text(fb, gx, gy + 2.f * gh + 4.f, 6.f, 0.f, ck, MUTED, .8f, 0);
     if (!sounding) vec_text(fb, land ? 206.f : gx, land ? 188.f : gy + 2.f * gh + 14.f, 5.f, 0.f, "KLANK VOLGT (909-KIT)", DIM, .9f, 0);
-    if (land) {
-        const char *h = "A: SPOOR  A DRUK: WAARDE  B: +/-  B DRUK: STAP 1  A LANG: KLANK";
-        float hs = 6.f, tw = vec_text_width(h, hs);
-        if (tw > W - 10.f) hs *= (W - 10.f) / tw;          /* fit the line, never cut it */
-        vec_text(fb, 5.f, H - 15.f, hs, 0.f, h, MUTED, .75f, 0);
-    }
-    else {
-        vec_text(fb, 6.f, H - 25.f, 6.f, 0.f, "A: SPOOR  A DRUK: WAARDE  B: +/-", MUTED, .7f, 0);
-        vec_text(fb, 6.f, H - 15.f, 6.f, 0.f, "B DRUK: STAP 1  A LANG: KLANK", MUTED, .7f, 0);
-    }
+    help(fb, W, H, "A: HITS  B: LEN/ROT/ACC  A DRUK: SPOOR  B DRUK: KIES", "B LANG: KLANK  A+B: BYPASS");
 }
 
 int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
@@ -615,15 +630,7 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             if (k < HCUI_BLOCKS - 1 && cols == HCUI_BLOCKS)
                 vec_text(fb, x + bw + 1.f, y + bh * .5f - 3.f, 6.f, 0.f, ">", DIM, .8f, 0);
         }
-        /* B = trigger sensitivity */
-        float my = H - 46.f, lw = vec_text_width(P[MACRO].label, 8.f);
-        rect(fb, 8.f, my, W - 16.f, 22.f, DIM, .5f);
-        vec_text(fb, 14.f, my + 7.f, 8.f, 0.f, "B", TRIG_COLOR, 1.f, 0);
-        vec_text(fb, 26.f, my + 7.f, 8.f, 0.f, P[MACRO].label, TXT, 1.f, 0);
-        hcui_param_text(c, MACRO, val);
-        text_r(fb, W - 14.f, my + 7.f, 8.f, val, TXT, 1.f);
-        bar(fb, 34.f + lw, my + 11.f, W - 84.f - lw, hcui_param_get(c, MACRO), 0, TRIG_COLOR, 1.f);
-        vec_text(fb, 8.f, H - 15.f, 6.f, 0.f, "A: BLOK  A DRUK: OPEN  A LANG: SEQ  A+B: BYPASS", MUTED, .7f, 0);
+        help(fb, W, H, "A/B DRAAIEN: BLOK  B LANG: OPENEN", "A LANG: SEQ  A+B: BYPASS  A+B LANG: PRESETS");
     } else {
         const Block *bk = &BLOCKS[u->block];
         const Page *pg = &bk->pages[u->page];
@@ -635,13 +642,15 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         float cellh = (H - top - bottom) / (float)rows;
         float rad = cellh < 78.f ? 15.f : cellh < 100.f ? 19.f : 22.f;
         for (int r = 0; r < pg->count; r++) {
-            int pi = pg->first + r, selected = r == u->row;
+            int pi = pg->first + r, isa = pi == knob_param(u, 0), isb = pi == knob_param(u, 1), selected = isa || isb;
             int col = r % cols, row = r / cols;
             float cx = 10.f + cellw * ((float)col + .5f);
             float cy = top + cellh * ((float)row + .5f) - 2.f;
             float I = selected ? 1.f : .62f;
             if (selected) rect(fb, 7.f + cellw * (float)col, top + cellh * (float)row + 2.f,
                                cellw - 4.f, cellh - 4.f, bk->color, .35f);
+            if (selected) vec_text(fb, 11.f + cellw * (float)col, top + cellh * (float)row + 5.f, 7.f, 0.f,
+                                   isa && isb ? "AB" : isa ? "A" : "B", bk->color, 1.f, 0);
             hcui_param_text(c, pi, val);
             float nw = vec_text_width(P[pi].label, 7.f);
             vec_text(fb, cx - nw * .5f, cy - rad - 12.f, 7.f, 0.f, P[pi].label,
@@ -666,9 +675,11 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             float dx = W - 12.f - 10.f * (float)(bk->npages - 1 - k), dy = H - 12.f;
             vec_line(fb, dx - 2.f, dy, dx + 2.f, dy, k == u->page ? bk->color : DIM, 1.f);
         }
-        char cc[16]; char *e = put_str(cc, "CC "); put_int(e, P[sel_param(u)].cc);
-        vec_text(fb, 8.f, H - 15.f, 6.f, 0.f, cc, MUTED, .7f, 0);
-        vec_text(fb, 52.f, H - 15.f, 6.f, 0.f, "A: KIES  A DRUK: PAGINA  A LANG: TERUG", MUTED, .7f, 0);
+        /* both knobs, also when the other one sits on another page */
+        char ab[48]; char *e = put_str(ab, "A ");
+        e = put_str(e, P[knob_param(u, 0)].label); e = put_str(e, "  B "); e = put_str(e, P[knob_param(u, 1)].label);
+        e = put_str(e, "  CC "); put_int(e, P[sel_param(u)].cc);
+        help(fb, W - 40.f, H, ab, "A/B DRUK: VOLGENDE  A LANG: TERUG");
     }
 
     if (c == 0) text_r(fb, W - 8.f, H - 30.f, 7.f, "KETEN START...", MUTED, .8f);

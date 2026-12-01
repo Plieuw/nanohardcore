@@ -96,19 +96,6 @@ int main(void)
     chain_midi(&e, 0xB0, 32, 5); int k1 = e.seq.t[0].len == 5 && e.cc[32] == 5;
     printf("cc32_split %d %d\n", k10, k1);
     }
-    /* routing + Mackie light: kit straight to the Mackie at about the Sherman level;
-     * light (1x) about as loud as 2x, finite */
-    { static Chain e; static float z[64], L[64], R[64]; double r[3];
-      for (int k = 0; k < 3; k++) {
-        chain_init(&e, 48000); e.grace_left = 0; e.wet_g = 1.f; chain_midi(&e, 0xB0, SEQ_CC_CLK_IN, 0);
-        chain_midi(&e, 0xB0, 91, k == 1 ? 127 : 0); chain_midi(&e, 0xB0, 92, k == 2 ? 0 : 127);
-        for (int b = 0; b < 20; b++) chain_process(&e, z, L, R, 64);
-        chain_midi(&e, 0x99, 36, 100); chain_midi(&e, 0x99, 38, 100);
-        double q = 0; for (int b = 0; b < 150; b++) { chain_process(&e, z, L, R, 64); for (int i = 0; i < 64; i++) q += L[i] * L[i]; }
-        r[k] = q;
-      }
-      printf("route_db %.1f light_db %.1f light_finite %d\n", 10 * log10(r[1] / r[0]), 10 * log10(r[2] / r[0]), r[2] == r[2] && r[2] < 1e9);
-    }
     /* standard pattern: toms off */
     { static Chain e; chain_init(&e, 48000); printf("def_toms %d %d %d\n", e.seq.t[2].hits, e.seq.t[3].hits, e.seq.t[4].hits); }
     /* presets keep the patterns (CC snapshot) */

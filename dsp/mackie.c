@@ -109,19 +109,6 @@ static void pot(McCirc *c, int top, float R, float pos)    /* pos 0 = wiper at t
     c->el[top].v = R * pos + 5.f;              /* + wiper/track contact resistance */
     c->el[top + 1].v = R * (1.f - pos) + 5.f;
 }
-/* HPF nodes */
-enum { Q1 = 2, Q2, Q3, HO, HP_N };
-static void hpf_build_topology(McCirc *c, float T, float *scratch)
-{
-    mc_reset(c, T, HP_N, HO, Q3, HO, HO);
-    mc_add(c, 1, A, Q1, 0.22e-6f);             /* C116 */
-    mc_add(c, 0, Q1, G, 5.1e3f);               /* R171 */
-    mc_add(c, 1, Q1, Q2, 0.22e-6f);            /* C158 */
-    mc_add(c, 0, Q2, HO, 1.3e3f);              /* R224 */
-    mc_add(c, 1, Q2, Q3, 0.22e-6f);            /* C160 */
-    mc_add(c, 0, Q3, G, 62e3f);                /* R220 */
-    mc_build(c, scratch);
-}
 
 /* CAL: peaking fit (gain dB, Q, centre / 2.5 kHz) of the circuit's MID at |k| = 0, .1 .. 1,
  * weighted 800 Hz..8 kHz (fit of the R391 network above, mid only, 48 kHz) */
@@ -138,7 +125,7 @@ static void mid_build(Mackie *m)
     for (int j = 0; j < 3; j++) p[j] = MIDFIT[i][j] + t * (MIDFIT[i + 1][j] - MIDFIT[i][j]);
     float g = m->k_mid < 0.f ? -p[0] : p[0];
     float f0 = 2500.f * p[2] * mx_exp2((mx_clamp(m->k_midf, 0.f, 1.f) - MK_MIDF_DEF) * 6.32192809f);   /* 80:1 */
-    float fs2 = (m->hq ? 2.f : 1.f) * m->fs;
+    float fs2 = 2.f * m->fs;
     if (f0 > 0.45f * fs2) f0 = 0.45f * fs2;
     float w = 2.f * MX_PI * f0 / fs2, sn = mx_sin(w), cs = mx_cos(w);
     float A = mx_exp2(g * (1.f / 40.f) * 3.32192809f), al = sn / (2.f * p[1]);
@@ -162,13 +149,6 @@ static float gain_taper(const Mackie *m, float k)   /* G taper: detent (0.75) ->
 
 void mackie_update(Mackie *m)
 {
-    if (m->hq != m->hq_built) {                    /* rate change: rebuild the circuits */
-        float T = (m->hq ? 0.5f : 1.f) / m->fs;
-        hpf_build_topology(&m->hpf, T, m->mc_scratch);
-        eq_build_topology(&m->eq, T);
-        m->eq_built = m->mid_built = 0; m->mz1 = m->mz2 = 0.f;
-        m->hq_built = m->hq;
-    }
     float db = -15.f + 60.f * mx_clamp(m->k_trim, 0.f, 1.f);
     float g = mx_exp2(db * (1.f / 20.f) * 3.32192809f);
     float inst = g / (K_LINE * K_DIFF);
@@ -195,8 +175,7 @@ MX_COLD void mackie_init(Mackie *m, float fs)
     char *p = (char *)m;
     for (unsigned i = 0; i < sizeof(*m); i++) p[i] = 0;
     m->fs = fs; m->dt = 1.f / fs;
-    m->hq = m->hq_built = 1;
-    m->k_trim = 0.25f; m->lowcut = 0; m->k_gain = 0.75f; m->k_main = 0.75f; m->k_midf = MK_MIDF_DEF;
+    m->k_trim = 0.25f; m->k_gain = 0.75f; m->k_main = 0.75f; m->k_midf = MK_MIDF_DEF;
     /* GAIN detent: the wiper position where U40A gives max/3.16 (unity overall, +10 dB max) */
     {
         float target = g40_of(1.f) * 0.31622777f, lo = 0.f, hi = 1.f;
@@ -204,22 +183,18 @@ MX_COLD void mackie_init(Mackie *m, float fs)
         m->a_unity = 0.5f * (lo + hi);
     }
     float T = 0.5f / fs;
-    hpf_build_topology(&m->hpf, T, m->mc_scratch);
     eq_build_topology(&m->eq, T);
     mackie_update(m);
 }
 
-/* one sample of the channel: at 2x rate with ADAA clipping and the roll-off FIR (hq),
- * or light: at 1x with plain clipping */
-static inline float clp(Mackie *m, MkAdaa *s, float x) { return m->hq ? adaa(s, x) : clipf(x); }
+/* one sample at 2x rate */
 static float run2x(Mackie *m, float v)
 {
     float vb1 = v * K_LINE, vb2 = 0.f;
     float i = (vb1 - vb2) / m->rg;
-    float u7a = clp(m, &m->c7a, vb1 + i * R641);
-    float u7b = clp(m, &m->c7b, vb2 - i * R641);
+    float u7a = adaa(&m->c7a, vb1 + i * R641);
+    float u7b = adaa(&m->c7b, vb2 - i * R641);
     float y = clipf(K_DIFF * (u7a - u7b));                 /* U11A (inputs already bounded) */
-    if (m->lowcut) y = clipf(mc_tick(&m->hpf, y));        /* SW2 LO CUT -> U13A */
     {   /* sweep mid (TDF-II), in the same U27B stage */
         float x = y;
         y = m->mb0 * x + m->mz1;
@@ -227,12 +202,11 @@ static float run2x(Mackie *m, float v)
         m->mz2 = m->mb2 * x - m->ma2 * y;
     }
     y = -mc_tick(&m->eq, y);                               /* U27B inverts; restore polarity */
-    y = clp(m, &m->c27, y);
-    y = clp(m, &m->c40, y * m->g40);                         /* GAIN -> U40A */
-    y = clp(m, &m->cmx, y * m->g_main);                      /* mix bus + main amp */
+    y = adaa(&m->c27, y);
+    y = adaa(&m->c40, y * m->g40);                         /* GAIN -> U40A */
+    y = adaa(&m->cmx, y * m->g_main);                      /* mix bus + main amp */
     /* the 4 cascaded ADAA-1 stages each average two 2x samples (cos(w/2) roll-off);
      * a 13-tap linear-phase FIR restores the top: +-0.3 dB to 18 kHz, -1.7 dB @ 20 kHz */
-    if (!m->hq) return y;
     float *h = m->cmp;
     for (int k = 0; k < 12; k++) h[k] = h[k + 1];
     h[12] = y;
@@ -243,7 +217,6 @@ static float run2x(Mackie *m, float v)
 
 float mackie_tick(Mackie *m, float v)
 {
-    if (!m->hq) return run2x(m, v);                       /* light: no oversampling */
     /* halfband interpolation: even = delayed input, odd = halfway sample */
     float *u = m->up;                                      /* 2*MK_HB history, newest last */
     for (int k = 0; k < 2 * MK_HB - 1; k++) u[k] = u[k + 1];

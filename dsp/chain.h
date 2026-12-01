@@ -47,12 +47,10 @@ typedef struct {
     uint32_t ic_n, ic_tpk, ic_sq_age;   /* ic_sq_age: samples since the last square event */
     float ic_peak;
     float k_acc_amt; int acc_fixed;
-    float k_pan, pan_l, pan_r; int mute; float mute_g;
     /* input mode: 0 = TRIGGER (input fires the 909), 1 = AUDIO (909 bypassed, the input
      * itself goes through Sherman + Mackie; hits still gate the Sherman ADSR),
      * 2 = AUDIO + 909 (input and the 909 it triggers both go into the Sherman) */
     int   mode;
-    int   kit_sh;      /* CC 91 >= 64: the kit (SD..CB) goes through the Sherman, else straight to the Mackie */
     /* boot safety: after init the chain passes the input dry for CHAIN_GRACE_S seconds,
      * then cross-fades in. A preset that has this effect enabled therefore cannot load
      * the CPU before the stock firmware (USB/MIDI, updater entry) is fully up. */

@@ -373,11 +373,12 @@ head0 = uih()
 u.mem_write(0x30117f76, struct.pack('<h', 2)); ui_at(3020 + 3760)      # enc2 = B: +2
 head1 = uih()
 seq_home = scr(8) == 0                                                   # thuis = de sequencer
-pins[39] = 0
-for t_ in range(3780, 4440, 20): ui_at(3020 + t_)                       # A lang (0,66 s): naar KLANK
-pins[39] = 1; ui_at(3020 + 4450); ui_at(3020 + 4460); kit = scr(8)   # 2 ticks los (ontdendering)
-pins[39] = 0; ui_at(3020 + 4480); ui_at(3020 + 4500); ui_at(3020 + 4520)
-pins[39] = 1; ui_at(3020 + 4540); _, n_block = ui_at(3020 + 4560)        # A kort: blok open (knoppenpagina)
+pins[75] = 0
+for t_ in range(3780, 4440, 20): ui_at(3020 + t_)                       # B lang (0,66 s): dieper, naar KLANK
+pins[75] = 1; ui_at(3020 + 4450); ui_at(3020 + 4460); kit = scr(8)   # 2 ticks los (ontdendering)
+pins[75] = 0
+for t_ in range(4480, 5140, 20): ui_at(3020 + t_)                       # B lang: blok open (knoppenpagina)
+pins[75] = 1; ui_at(3020 + 5150); _, n_block = ui_at(3020 + 5170)
 opened = scr(8)
 call(SYM['nc_hc_enc_dispatch'])
 # native weergave stil, native timers lopen door
@@ -390,7 +391,7 @@ f0, p0 = scr(2), len(pans)
 u.mem_write(DISP + 0x30, struct.pack('<I', 1))                          # toch een native flush (flushing = 1)
 call(dw(0x28), (DISP, STR, FBMEM))
 quiet.update(flush_ready=dw(0x30) == 0, flush_panned=len(pans) - p0, flushes_caught=lvg(1))
-ui_at(3020 + 4580)
+ui_at(3020 + 5280)
 quiet['redrawn_after_native_flush'] = scr(2) - f0
 # aan/uit-knop na de overname: zoals native naar de Livtra-UI (alleen bij een wijziging of ingedrukt)
 u.mem_write(0x30111620, b'\0\0'); ne = native['enc']
@@ -400,7 +401,7 @@ pwr_ok = pwr['posted'] == [400, 1600, 0] and native['enc'] == ne
 pw = lambda i: struct.unpack('<I', u.mem_read(SYM['nc_hc_pwr'] + 4 * i, 4))[0]
 timer = []
 for k, ms in enumerate((150, 800, 1600, 0)):
-    pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch']); f0 = scr(2); ui_at(3020 + 4600 + 20 * k); timer.append((pw(2), scr(2) - f0))
+    pwr['ms'] = ms; call(SYM['nc_hc_enc_dispatch']); f0 = scr(2); ui_at(3020 + 5300 + 20 * k); timer.append((pw(2), scr(2) - f0))
 pwr_ok = pwr_ok and timer == [(0, 0), (461, 1), (1000, 1), (0, 1)]
 # MIDI uit (kanaal 10): de sequencer krijgt MIDI-klok, de audiotaak zet de stappen in de
 # ring, de taak enc_poll (nc_hc_enc_dispatch) stuurt ze via de native schrijver per poort.
@@ -426,7 +427,7 @@ res['fase_b'] = dict(grace=gr, state=scr(0), reason=scr(1), frames=scr(2), info=
                      pans=pans[:6], boot_frame_match_pct=round(100 * same / (W_ * H_), 2),
                      instr_takeover=n_take, instr_boot_frame=n_boot, instr_home_frame=n_home, ms_block_frame=round(n_block / ipt[0] / 1000, 1),
                      ms_boot_frame=round(n_boot / INSTR_PER_US / 1000, 1), ms_home_frame=round(n_home / INSTR_PER_US / 1000, 1),
-                     cc_queued_by_B=head1 - head0, a_press_opens_block=opened == 2, seq_home=seq_home, a_hold_kit=kit == 1,
+                     cc_queued_by_B=head1 - head0, b_hold_opens_block=opened == 2, seq_home=seq_home, b_hold_kit=kit == 1,
                      native_enc_after_takeover=native['enc'] - gr['native_enc'],
                      native_lvgl_after_takeover=native['lvgl'] - gr['native_lvgl'],
                      idle_tick_drew=idle_drew, instr_idle_tick=n_idle, quiet=quiet, lvgl_ticks_on=lvg(0),
@@ -443,7 +444,7 @@ nl = native['lvgl']; ui_at(100); ui_at(3200); v_bad, _ = ui_at(3300)
 res['fase_b'].update(bad_format_state=scr(0), bad_format_reason=scr(1), bad_format_native=native['lvgl'] - nl, bad_format_return=v_bad)
 # hoorbare diagnose: na 7 s eigen keten zoveel piepjes als de reden (hier 4)
 DG = SYM['nc_hc_diag']
-call(SYM['nc_hc_ui_cc'], (19, 127))                     # keten op mute: alleen de piepjes zijn hoorbaar
+call(SYM['nc_hc_ui_cc'], (113, 0))                      # VOLUME 0: alleen de piepjes zijn hoorbaar
 for k in range(40): chunk([0.0] * N)
 u.mem_write(DG, struct.pack('<3I', 0, int(7 * FS) - 2 * N, 0))
 energy = []
@@ -451,7 +452,7 @@ for k in range(int(1.4 * FS / N)):
     ol, orr, n = chunk([0.0] * N)
     energy.append(max(abs(x) for x in ol))
 beeps = sum(1 for a_, b_ in zip(energy, energy[1:]) if a_ < 0.05 <= b_)
-call(SYM['nc_hc_ui_cc'], (19, 0))
+call(SYM['nc_hc_ui_cc'], (113, 95))
 res['fase_b'].update(diag_code=struct.unpack('<I', u.mem_read(DG, 4))[0], diag_beeps_heard=beeps, diag_peak=round(max(energy), 3))
 # geen herkenbaar native display: geen overname, alles native, reden 7
 u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=240, h=320); fake_disp(); u.mem_write(DISP + 0x28, struct.pack('<I', 0x40001234))
@@ -548,7 +549,7 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['fase_b']['grace']['returns'] == [7, 7, 7] and res['fase_b']['grace']['native_enc'] == 1
       and res['fase_b']['state'] == 1 and res['fase_b']['pans'][:4] == [1, 0, 1, 0]
       and res['fase_b']['boot_frame_match_pct'] >= 99.0 and res['fase_b']['cc_queued_by_B'] == 1
-      and res['fase_b']['a_press_opens_block'] and res['fase_b']['seq_home'] and res['fase_b']['a_hold_kit']
+      and res['fase_b']['b_hold_opens_block'] and res['fase_b']['seq_home'] and res['fase_b']['b_hold_kit']
       and res['midi_clock'] == dict(returns=True, queued=25, native_calls=25, native_args_kept=True, steps=4, inactive_native_only=True)
       and res['fase_b']['native_enc_after_takeover'] == 0
       and res['fase_b']['native_lvgl_after_takeover'] == res['fase_b']['lvgl_ticks_on'] > 0

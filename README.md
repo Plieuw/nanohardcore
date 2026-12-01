@@ -40,7 +40,7 @@ De componenten uit het schema voorspellen een rustpitch van ~54–56 Hz. Echte u
 - een body die 50–80 ms op vol niveau blijft staan (verzadiging in Q12/IC11a).
 
 Resultaat (`test/fit909.c`): 231 Hz @5 ms · 163 Hz @10 ms · 47 Hz @80 ms. TUNE max: 184 Hz @20 ms · 115 Hz @40 ms. Hold: 43 ms (decay 0,5) tot 84 ms (decay 0,7).
-De Mackie LOW CUT staat nu standaard **uit**: met 18 dB/oct op 75 Hz sneed hij de grondtoon weg.
+De Mackie is teruggebracht tot GAIN, EQ en VOLUME. LOW CUT, de kanaal-GAIN, PAN, MUTE, OUT, LINE en AUTO LVL zijn weg (ook via MIDI) en staan vast op hun standaard: low cut uit, kanaal-GAIN op unity, auto level aan.
 
 ### Sherman: waar de "harmonics" vandaan komen
 - Filter 1 klokt op master/2 en filter 2 op master/D2, met D2 ∈ {2,3,4,6,8,10,12,14,16,18,32}. Dat geeft de ratio's 1, 1.5, 2 … 16 uit de handleiding.
@@ -141,14 +141,10 @@ CC 120–127 zijn in de MIDI-standaard kanaalmodusberichten (All Sound Off, Rese
 
 | CC | functie |
 |---|---|
-| 107 | TRIM (−15…+45 dB) |
-| 108 | LOW CUT 75 Hz (≥ 64 = aan) |
+| 107 | GAIN (= TRIM, −15…+45 dB; de drive) |
 | 109 / 110 / 111 | EQ LOW / MID / HI (±15 / ±13 / ±15 dB, 64 = vlak) |
 | 9 | MID FREQ (~100 Hz…8 kHz, 93 = 2,5 kHz zoals de vaste mid van de 1202) |
-| 112 | GAIN (unity bij ~96, max +10 dB) |
-| 18 | PAN (stereo-uitgang, constant power, midden = unity per kant; alleen MIDI) |
-| 19 | MUTE (≥ 64, met een ramp van 5 ms; alleen MIDI) |
-| 113 | MAIN MIX (unity bij ~96) |
+| 113 | VOLUME (= MAIN MIX, unity bij ~96) |
 
 **Keten**
 
@@ -157,11 +153,6 @@ CC 120–127 zijn in de MIDI-standaard kanaalmodusberichten (All Sound Off, Rese
 | 114 | triggergevoeligheid (−20…−60 dBFS) |
 | 115 | hold-off (15…265 ms) |
 | 116 | thru (dry input in de Sherman) |
-| 117 | output |
-| 118 | Sherman → Mackie lijnniveau (64 = −10 dBV) |
-| 119 | auto level (≥ 64 aan) |
-| 91 | KIT>SHERMAN: de kit (SD t/m CB) door de Sherman (≥ 64); standaard gaat hij direct naar de Mackie, de BD en de ingang altijd door de Sherman |
-| 92 | MACKIE 2X: 2× oversampling (≥ 64, standaard aan); uit = licht, ~25 % minder CPU, iets meer aliasing bij hard clippen |
 
 Getest (`test/ccmap.c`): elk van de 47 CC's verandert de output aantoonbaar; CC 120–127 doen niets.
 
@@ -230,8 +221,12 @@ Presets bewaren de patronen en de klokinstellingen mee: het zijn CC's. De kitkla
 
 **Op de pedal**
 - Het thuisscherm is de sequencer: per spoor een stappenstrook (één cel = één zestiende voor elk spoor, zodat verschillende lengtes in de tijd gelijk lopen), plus de cirkel van het gekozen spoor met de slagen als veelhoek.
-- A draaien = spoor, A kort = volgende waarde (LEN, HITS, ROT, ACC), B draaien = ±1, B kort = alle sporen naar stap 1, B lang = beginwaarde.
-- A lang = KLANK (de blokken 909, SHERMAN, MACKIE, SEQ) en terug. Op een blokpagina is A lang een niveau terug.
+- **A en B draaien allebei een waarde. Kort drukken zet die knop op de volgende parameter. B lang = een niveau dieper, A lang = een niveau terug; terug kom je altijd uit op de sequencer.**
+- Sequencer: A draaien = HITS, B draaien = LENGTE (B kort: ROTATIE, ACCENT), A kort = volgend spoor, B lang = KLANK.
+- KLANK: A of B draaien = blok (909, SHERMAN, MACKIE, SEQ), B lang = openen, A lang = sequencer.
+- In een blok: A en B staan elk op een eigen parameter (A begint op de eerste, B op de tweede) en lopen met kort drukken over alle pagina's van het blok. Het scherm toont de pagina van de knop die je het laatst gebruikte; onderaan staan beide. A lang = terug naar KLANK.
+- MACKIE heeft alleen GAIN, HI, MID, MID FREQ, LOW en VOLUME. TRIG SENS staat in het 909-blok (pagina TRIG).
+- Kit-routing: de BD en de ingang gaan door de Sherman, de rest van de kit gaat direct naar de Mackie.
 - Het blok SEQ bevat KLOK INGANG, INGANG, KLOK MIDI, INGANG>BD en MIDI UIT CH10.
 - Rechtsboven staat wat AUTO vond en het tempo, bv. `IN TRIG 120 MIDI`.
 - Getest in `test/seq.c` en `emulate.py`.

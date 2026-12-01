@@ -28,7 +28,7 @@ int main(void)
     static const uint8_t set[][2] = {
         { 3,127 },{ 9,20 },{ 20,90 },{ 21,70 },{ 22,30 },{ 23,110 },{ 24,80 },{ 25,70 },
         { 26,100 },{ 27,20 },{ 28,90 },{ 29,60 },{ 30,80 },{ 31,100 },{ 85,40 },{ 86,100 },
-        { 87,20 },{ 88,80 },{ 89,30 },{ 107,70 },{ 108,127 },{ 109,50 },{ 110,90 },{ 111,110 },
+        { 87,20 },{ 88,80 },{ 89,30 },{ 107,70 },{ 109,50 },{ 110,90 },{ 111,110 },
         { 113,100 },{ 114,60 },{ 115,40 },
     };
     chain_init(&a, FS); chain_init(&b, FS); chain_init(&c, FS);
@@ -45,10 +45,10 @@ int main(void)
     printf("load_rc %d\n", rc);
     printf("identical %d\n", memcmp(aL, bL, bytes) == 0 && memcmp(aR, bR, bytes) == 0);
 
-    /* GAIN (CC 112) is not in the preset: it must keep the value it has now */
-    chain_midi(&c, 0xB0, 112, 50);
+    /* THRU (CC 116) is not in the preset: it must keep the value it has now */
+    chain_midi(&c, 0xB0, 116, 50);
     int kept_rc = chain_preset_load(&c, p, CHAIN_PRESET_BYTES);
-    printf("unset_kept %d\n", kept_rc == 0 && cc_of(c.mk.k_gain) == 50);
+    printf("unset_kept %d\n", kept_rc == 0 && cc_of(c.k_thru) == 50);
 
     /* TUNE and RESO 1 are: loading the slot must override a different setting */
     chain_midi(&c, 0xB0, 20, 0);

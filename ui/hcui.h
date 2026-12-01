@@ -15,15 +15,19 @@
 #define HCUI_PRESET_IDLE_MS 8000u   /* preset screen closes by itself after this */
 #define HCUI_MAX_OUT 16
 
-/* SEQ = home: the euclidean sequencer. KIT = the sound blocks. BLOCK = one block's pages.
- * A hold goes one level up: BLOCK -> KIT, KIT <-> SEQ. */
+/* SEQ = home: the euclidean sequencer. KIT = the sound blocks. BLOCK = one block's controls.
+ * A and B both turn a value; a short press moves that knob to the next parameter.
+ * B hold = one level deeper (SEQ -> KIT -> BLOCK), A hold = one level back (to SEQ). */
 enum { HCUI_SEQ = 0, HCUI_KIT = 1, HCUI_BLOCK = 2 };
 enum { HCUI_B_909, HCUI_B_SHERMAN, HCUI_B_MACKIE, HCUI_B_SEQ, HCUI_BLOCKS };
 
 typedef struct {
     uint8_t screen, block, page, row, b_run, bypass;
-    uint8_t trk, sparam;         /* sequencer screen: track 0..7, parameter 0..3 (LEN HITS ROT ACC) */
-    uint32_t b_last;             /* B turn: time of the last count, b_run = counts in quick succession */
+    uint8_t trk, sparam;         /* sequencer screen: track 0..7; B parameter 0, 2, 3 (LEN ROT ACC), A = HITS */
+    uint8_t ra, rb, last;        /* block screen: parameter under A and under B (over all pages);
+                                    last = the knob used last (0 A, 1 B), its page is shown */
+    uint8_t a_run;
+    uint32_t b_last, a_last;     /* turn: time of the last count, *_run = counts in quick succession */
     /* buttons: press time, long-press already fired, combo (A+B) in progress */
     uint8_t a_down, b_down, a_long, b_long, combo, combo_long;
     uint32_t a_t0, b_t0, ab_t0;
@@ -68,7 +72,7 @@ int hcui_param_cc(int i);
 int hcui_param_get(const Chain *c, int i);              /* current value as CC 0..127 */
 void hcui_param_text(const Chain *c, int i, char *out); /* value as shown, >= 12 bytes */
 int hcui_param_step(const Chain *c, int i, int d, int step);   /* new CC after d counts of size step */
-/* B turn acceleration: step per count from the turning speed (1 slow, 2, 4 fast) */
+/* B turn acceleration: step per count from the turning speed (1 slow, 2, 4 fast); A alike */
 int hcui_accel(HcUi *u, uint32_t now_ms);
 #define HCUI_ACCEL_GAP_MS 60u    /* counts closer together than this belong to one quick turn */
 #endif
