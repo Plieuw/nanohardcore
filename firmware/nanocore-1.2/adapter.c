@@ -455,22 +455,24 @@ typedef void (*NativeAmp)(void *, float *, float *, void *, uint32_t, void *);
                                          * CPU LIMIT 84 % zodra de sequencer de hele kit speelde */
 #endif
 #ifndef FASE_A_HARD_PERCENT
-#define FASE_A_HARD_PERCENT 95           /* één blok hierboven: echt bijna te laat */
+#define FASE_A_HARD_PERCENT 200          /* één blok hierboven: op hol geslagen (afkappen, tellen).
+                                         * Was 95: op de pedal telt onze meting het scherm mee en
+                                         * gaf beta15 al CPU LIMIT bij het opstarten zonder klok */
 #endif
-#define FASE_A_RECENT_MAX 8              /* zware blokken in de laatste 64 */
 #define FASE_A_SPIKE_MAX 3               /* blokken boven de harde grens in de laatste 64 */
 /* belasting in promille: gemiddelde, piek, bij de fout, native overschrijdingen */
 volatile uint32_t nc_hc_load[4];
-/* one block over the hard limit (often an interruption: screen, BLE) is cut short and
- * counted, not latched: only FASE_A_SPIKE_MAX of them in the last 64 blocks, or too many
- * heavy blocks, give CPU LIMIT. Real overruns of the audio deadline stay CHAIN LIMIT. */
+/* Our own measurement counts interruptions (screen, BLE) too, so it is no judge of the
+ * deadline: that is the native overrun counter (guard_observe, CHAIN LIMIT). CPU LIMIT is
+ * only the runaway net: FASE_A_SPIKE_MAX blocks over FASE_A_HARD_PERCENT (twice the block
+ * time) in the last 64. Heavy blocks (> soft) are only counted for diagnosis. */
 static unsigned guard_finish_a(Guard *g, uint32_t elapsed, uint32_t soft, uint32_t hard, int spiked)
 {
-    int heavy = elapsed > soft;
+    int heavy = elapsed > soft;                    /* zwaar: alleen geteld (diagnose), geen fout meer */
     if (heavy) g->self_exc++;
-    unsigned recent = recent_push(&g->self, heavy);
+    recent_push(&g->self, heavy);
     unsigned spikes = recent_push(&g->spike, spiked || elapsed > hard);
-    if (spikes < FASE_A_SPIKE_MAX && recent < FASE_A_RECENT_MAX) return 0;
+    if (spikes < FASE_A_SPIKE_MAX) return 0;
     g->spike.bits = g->self.bits = 0; g->spike.count = g->self.count = 0;   /* fault latches; windows start clean */
     return 1;
 }

@@ -69,10 +69,10 @@
 #define MPP_FMT_XRGB8888  4
 #define MPP_FMT_RGB565    14
 
-/* welke encoder A (waar) en B (hoeveel) is, en de draairichting: nog op de pedal te
- * bevestigen (docs/eigen-firmware.md) */
+/* welke encoder A en welke B is, en de draairichting. Op verzoek van de eigenaar (beta16)
+ * omgedraaid: A = encoder 2, B = encoder 1 (docs/eigen-firmware.md) */
 #ifndef NC_UI_A_IS_ENC1
-#define NC_UI_A_IS_ENC1 1
+#define NC_UI_A_IS_ENC1 0
 #endif
 #ifndef NC_UI_DIR_A
 #define NC_UI_DIR_A 1
@@ -167,7 +167,7 @@ enum { WAIT = 0, ON = 1, FAULT = 2 };
 #ifndef NC_SCREEN_TURNED
 #define NC_SCREEN_TURNED 1
 #endif
-#define UI_ANIM_MS 125u   /* bewegend beeld zonder knopbediening: hoogstens ~8 fps */
+#define UI_ANIM_MS 200u   /* bewegend beeld zonder knopbediening: hoogstens 5 fps */
 
 static struct {
     uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown, preset_shown;

@@ -355,7 +355,7 @@ uint32_t hcui_signature(const HcUi *u, const Chain *c, uint32_t now)
     uint32_t h = 2166136261u;
 #define MIX(x) (h = (h ^ (uint32_t)(x)) * 16777619u)
     MIX(u->screen); MIX(u->block); MIX(u->page); MIX(u->row); MIX(u->bypass); MIX(u->ra); MIX(u->rb);
-    MIX(c != 0); MIX(u->msg && now < u->msg_until); MIX((uintptr_t)u->msg); MIX(u->cpu_pm); MIX(u->power_pm / 25u);
+    MIX(c != 0); MIX(u->msg && now < u->msg_until); MIX((uintptr_t)u->msg); MIX(u->cpu_pm / 50u); MIX(u->power_pm / 25u);   /* meter: redraw per 5 % */
     MIX(u->pmode); MIX(u->preset_slot); MIX(u->preset_filled);
     if (c) {
         MIX(c->trig_count != u->trig_seen || now < u->trig_flash_until);

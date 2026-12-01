@@ -221,6 +221,7 @@ Presets bewaren de patronen en de klokinstellingen mee: het zijn CC's. De kitkla
 
 **Op de pedal**
 - Het thuisscherm is de sequencer: per spoor een stappenstrook (één cel = één zestiende voor elk spoor, zodat verschillende lengtes in de tijd gelijk lopen), plus de cirkel van het gekozen spoor met de slagen als veelhoek.
+- A en B zijn sinds beta16 omgedraaid: A is encoder 2, B encoder 1 (`NC_UI_A_IS_ENC1` in `screen.c`).
 - **A en B draaien allebei een waarde. Kort drukken zet die knop op de volgende parameter. B lang = een niveau dieper, A lang = een niveau terug; terug kom je altijd uit op de sequencer.**
 - Sequencer: A draaien = HITS, B draaien = LENGTE (B kort: ROTATIE, ACCENT), A kort = volgend spoor, B lang = KLANK.
 - KLANK: A of B draaien = blok (909, SHERMAN, MACKIE, SEQ), B lang = openen, A lang = sequencer.

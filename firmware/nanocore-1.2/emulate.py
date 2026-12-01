@@ -14,7 +14,7 @@ uitgevoerde instructies, en roept dan de gehaakte functies aan met de native ABI
   5. de UI-functies: naam, 11 labels, waardeweergave, defaults.
 Bewijst niets over caches, randapparatuur of echte deadlines.
 """
-import json, math, struct, sys
+import json, math, re, struct, sys
 from pathlib import Path
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_CODE
 from unicorn import riscv_const as r
@@ -304,8 +304,8 @@ hard_spike_fault = fault()
 LD = SYM['nc_hc_load']
 res['fase_a'].update(single_spike_fault=fault(), single_hard_spike_fault=hard_spike_fault, load_avg_pm=struct.unpack('<I', u.mem_read(LD, 4))[0],
                      load_peak_pm=struct.unpack('<I', u.mem_read(LD + 4, 4))[0])
-# CPU-fout -> terug naar de native keten (latch), geen eigen DSP meer
-ipt[0] = INSTR_PER_US / 4.0 / 4.0
+# CPU-fout -> terug naar de native keten (latch), geen eigen DSP meer: op hol (8x te traag)
+ipt[0] = INSTR_PER_US / 4.0 / 8.0
 for k in range(6): chunk([0.3] * N)
 own_before = fa(2); ipt[0] = INSTR_PER_US / 4.0
 ol, orr, n = chunk([0.25] * N)
@@ -321,6 +321,9 @@ fbinfo = {'format': 14, 'bpp': 0, 'w': 320, 'h': 240, 'rc': 0xffffffff, 'frames'
 pans, native = [], {'lvgl': 0, 'enc': 0}
 pwr = {'ms': 0, 'posted': []}                             # aan/uit-knop: druktijd en wat de Livtra-UI kreeg
 pins = {39: 1, 75: 1}                                     # 1 = losgelaten (actief laag)
+# welke fysieke knop B is volgt NC_UI_A_IS_ENC1 in screen.c (knop 1 = PB.7 pin 39, encoder 1)
+A_IS_ENC1 = re.search(r'#define NC_UI_A_IS_ENC1 (\d)', (ROOT / 'firmware/nanocore-1.2/screen.c').read_text()).group(1) == '1'
+B_PIN, B_ENC = (75, 0x30117f76) if A_IS_ENC1 else (39, 0x30117f74)
 u.mem_write(0x30117f78, struct.pack('<I', 39)); u.mem_write(0x30117f7c, struct.pack('<I', 75))
 u.mem_write(0x30118f3c, struct.pack('<I', HANDLE))
 def ret(uc, v=None):
@@ -378,15 +381,15 @@ for i in range(W_ * H_):
 _, n_home = ui_at(3020 + 3700)                            # homescherm
 f_before = scr(2); _, n_idle = ui_at(3020 + 3730); idle_drew = scr(2) - f_before   # niets veranderd: niet tekenen
 head0 = uih()
-u.mem_write(0x30117f76, struct.pack('<h', 2)); ui_at(3020 + 3760)      # enc2 = B: +2
+u.mem_write(B_ENC, struct.pack('<h', 2)); ui_at(3020 + 3760)           # B: +2
 head1 = uih()
 seq_home = scr(8) == 0                                                   # thuis = de sequencer
-pins[75] = 0
+pins[B_PIN] = 0
 for t_ in range(3780, 4440, 20): ui_at(3020 + t_)                       # B lang (0,66 s): dieper, naar KLANK
-pins[75] = 1; ui_at(3020 + 4450); ui_at(3020 + 4460); kit = scr(8)   # 2 ticks los (ontdendering)
-pins[75] = 0
+pins[B_PIN] = 1; ui_at(3020 + 4450); ui_at(3020 + 4460); kit = scr(8)   # 2 ticks los (ontdendering)
+pins[B_PIN] = 0
 for t_ in range(4480, 5140, 20): ui_at(3020 + t_)                       # B lang: blok open (knoppenpagina)
-pins[75] = 1; ui_at(3020 + 5150); _, n_block = ui_at(3020 + 5170)
+pins[B_PIN] = 1; ui_at(3020 + 5150); _, n_block = ui_at(3020 + 5170)
 opened = scr(8)
 call(SYM['nc_hc_enc_dispatch'])
 # native weergave stil, native timers lopen door
