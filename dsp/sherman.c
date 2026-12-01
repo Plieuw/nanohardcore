@@ -134,7 +134,7 @@ void sherman_update(Sherman *s)
     s->lf_top = mx_log2(s->fmax);
 }
 
-void sherman_init(Sherman *s, float fs)
+MX_COLD void sherman_init(Sherman *s, float fs)
 {
     char *p = (char *)s;
     for (unsigned i = 0; i < sizeof(*s); i++) p[i] = 0;

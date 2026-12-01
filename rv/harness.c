@@ -20,7 +20,8 @@ void entry(void){
     }
     if (scenario >= 3) { chain_init(&C, 48000.f); C.grace_left = 0; C.wet_g = 1.f; float q[11]; for (int i=0;i<11;i++) q[i]=devp[i]; chain_device_controls(&C, q); if (devfmax > 0.f) C.sh.fmax = devfmax; }
     chain_midi(&C,0x90,36,127);
-    if (scenario == 6) {  /* the whole kit at once: every sequencer voice + crash, ride, cowbell, rimshot */
+    if (scenario == 7) chain_midi(&C, 0xB0, 92, 0);   /* Mackie light (1x) */
+    if (scenario >= 6) {  /* the whole kit at once: every voice + crash, cowbell, rimshot */
       static const uint8_t n[] = { 38, 41, 45, 48, 39, 42, 49, 56, 37 };
       for (unsigned i = 0; i < sizeof n; i++) chain_midi(&C, 0x99, n[i], 127);
     }

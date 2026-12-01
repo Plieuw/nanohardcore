@@ -20,6 +20,7 @@ typedef struct {
     float mb0, mb1, mb2, ma1, ma2, mz1, mz2;   /* sweep-mid biquad (2x rate, TDF-II) */
     float k_gain;     /* 0..1 : GAIN R605 50k(G), unity at 0.75 */
     float k_main;     /* 0..1 : MAIN MIX, unity at 0.75 */
+    int   hq, hq_built;  /* 1 = 2x oversampled with ADAA clipping (default); 0 = light: 1x, plain clip */
     /* derived */
     float rg, g40, g_main, a_unity;
     McCirc hpf, eq;

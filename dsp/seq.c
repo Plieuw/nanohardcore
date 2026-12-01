@@ -1,5 +1,6 @@
 /* seq.c - euclidean step sequencer (see seq.h) */
 #include "seq.h"
+#include "mathx.h"
 
 
 /* euclidean pattern: k hits over n steps, first hit on step 0.
@@ -25,15 +26,15 @@ void seq_build_track(SeqTrack *t)
 static const uint8_t DEF[SEQ_TRACKS][4] = {
     { 16, 4, 0, 0 },     /* BD  x...x...x...x... four on the floor      */
     { 16, 2, 4, 0 },     /* SD  ....x.......x... backbeat               */
-    { 16, 3, 2, 0 },     /* LT  ..x.....x....x.. tresillo-ish tom       */
-    { 16, 2, 6, 0 },     /* MT  ......x.......x.                         */
-    { 16, 1, 14, 0 },    /* HT  ..............x. pickup                  */
+    { 16, 0, 2, 0 },     /* LT  off by default (3 hits: ..x.....x....x.. tresillo) */
+    { 16, 0, 6, 0 },     /* MT  off by default (2 hits: ......x.......x.)  */
+    { 16, 0, 14, 0 },    /* HT  off by default (1 hit:  ..............x. pickup) */
     { 16, 2, 4, 1 },     /* CP  ....X.......x... with the snare          */
     { 16, 8, 0, 4 },     /* CH  X.x.X.x.X.x.X.x. 8ths, accent on the beat */
     { 16, 4, 2, 0 },     /* OH  ..x...x...x...x. offbeat                 */
 };
 
-void seq_init(Seq *s, uint32_t fs)
+MX_COLD void seq_init(Seq *s, uint32_t fs)
 {
     uint8_t *p = (uint8_t *)s;
     for (unsigned i = 0; i < sizeof *s; i++) p[i] = 0;

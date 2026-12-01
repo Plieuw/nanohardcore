@@ -1,7 +1,7 @@
 #include "clap909.h"
 #include "mathx.h"
 
-void clap909_init(CLAP909 *c, MetalBank *bank, float fs)
+MX_COLD void clap909_init(CLAP909 *c, MetalBank *bank, float fs)
 {
     c->bank = bank;
     c->fs = fs > 1.f ? fs : 48000.f;
@@ -15,7 +15,7 @@ void clap909_init(CLAP909 *c, MetalBank *bank, float fs)
     clap909_set(c, c->tone, c->decay, c->density, c->level);
 }
 
-void clap909_set(CLAP909 *c, float tone, float decay, float density, float level)
+MX_COLD void clap909_set(CLAP909 *c, float tone, float decay, float density, float level)
 {
     c->tone = mx_clamp(tone,0,1); c->decay = mx_clamp(decay,0,1);
     c->density = mx_clamp(density,0,1); c->level = mx_clamp(level,0,1);

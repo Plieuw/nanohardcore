@@ -26,8 +26,8 @@ def run(mode,scen):
         pc=mu.reg_read(UC_RISCV_REG_PC)
         return count[0], str(e), pc
     return count[0], 'end', 0
-names={0:'default (free, fc env)',1:'worst: both cutoffs max',2:'sync 1.5 low clocks + bleed',6:'kit: all voices at once'}
-for scen in (0,1,2,6):
+names={0:'default (free, fc env)',1:'worst: both cutoffs max',2:'sync 1.5 low clocks + bleed',6:'kit: all voices at once',7:'kit + Mackie light (1x)'}
+for scen in (0,1,2,6,7):
     c,e,pc=run(0,scen)
     tot=0; worst=0; nb=60
     for b in range(nb):

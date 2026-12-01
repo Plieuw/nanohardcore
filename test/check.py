@@ -163,6 +163,10 @@ check("seq: MIDI out queues every step (BD + CH accented on step 1), off = nothi
       re.search(r"mo_queued.*", o).group(0))
 check("seq: MIDI in channel 10: note 36 = BD, 38 = SD (not the BD), other channels any note = BD", "ch10_bd 1 ch10_sd 0 ch1_any 1 sd_env 1" in o, re.search(r"ch10_bd.*", o).group(0))
 check("seq: the tracks play the 909 kit (step 1 = BD + CH, no SD)", "seq_kit bd 1 ch 1 sd 0" in o, re.search(r"seq_kit.*", o).group(0))
+m = re.search(r"route_db (\S+) light_db (\S+) light_finite (\d)", o)
+check("routing: kit straight to the Mackie within 3 dB of through the Sherman (BD+SD)", m and abs(float(m.group(1))) < 3, m and m.group(0))
+check("Mackie light (1x): finite and within 2 dB of 2x", m and m.group(3) == "1" and abs(float(m.group(2))) < 2, m and m.group(0))
+check("seq: standard pattern has the toms off", "def_toms 0 0 0" in o, re.search(r"def_toms.*", o).group(0))
 check("seq: CC 32-63 on channel 10 = kit voices, elsewhere = tracks (only those stored)", "cc32_split 1 1" in o, re.search(r"cc32_split.*", o).group(0))
 check("seq: accented step louder than a normal one", float(re.search(r"acc_vtrig ([\d.]+)", o).group(1)) > float(re.search(r"normal_vtrig ([\d.]+)", o).group(1)),
       re.search(r"acc_vtrig.*", o).group(0))

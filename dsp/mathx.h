@@ -5,6 +5,12 @@
 #include <stdint.h>
 
 #define MX_PI 3.14159265358979f
+/* cold code (init, knob/MIDI handling): built for size so the payload fits in flash */
+#if defined(__clang__)
+#define MX_COLD __attribute__((minsize, cold))
+#else
+#define MX_COLD
+#endif
 
 static inline float mx_bits2f(uint32_t u) { union { uint32_t u; float f; } c; c.u = u; return c.f; }
 static inline uint32_t mx_f2bits(float f) { union { uint32_t u; float f; } c; c.f = f; return c.u; }

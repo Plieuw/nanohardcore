@@ -160,6 +160,8 @@ CC 120–127 zijn in de MIDI-standaard kanaalmodusberichten (All Sound Off, Rese
 | 117 | output |
 | 118 | Sherman → Mackie lijnniveau (64 = −10 dBV) |
 | 119 | auto level (≥ 64 aan) |
+| 91 | KIT>SHERMAN: de kit (SD t/m CB) door de Sherman (≥ 64); standaard gaat hij direct naar de Mackie, de BD en de ingang altijd door de Sherman |
+| 92 | MACKIE 2X: 2× oversampling (≥ 64, standaard aan); uit = licht, ~25 % minder CPU, iets meer aliasing bij hard clippen |
 
 Getest (`test/ccmap.c`): elk van de 47 CC's verandert de output aantoonbaar; CC 120–127 doen niets.
 

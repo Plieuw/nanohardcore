@@ -72,7 +72,7 @@ static inline float one_pole_hp(float *x1, float *y1, float x, float a)
     return y;
 }
 
-void sd909_set(SD909 *s, float tune, float tone, float snappy, float level)
+MX_COLD void sd909_set(SD909 *s, float tune, float tone, float snappy, float level)
 {
     s->k_tune   = mx_clamp(tune,   0.f, 1.f);
     s->k_tone   = mx_clamp(tone,   0.f, 1.f);
@@ -90,7 +90,7 @@ void sd909_set(SD909 *s, float tune, float tone, float snappy, float level)
     s->a_noise = mx_rc_coef(ntau, s->dt);
 }
 
-void sd909_init(SD909 *s, MetalBank *bank, float fs)
+MX_COLD void sd909_init(SD909 *s, MetalBank *bank, float fs)
 {
     char *p = (char *)s;
     for (unsigned i = 0; i < sizeof(*s); i++) p[i] = 0;
