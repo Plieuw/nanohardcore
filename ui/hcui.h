@@ -19,7 +19,7 @@
  * A and B both turn a value; a short press moves that knob to the next parameter.
  * B hold = one level deeper (SEQ -> KIT -> BLOCK), A hold = one level back (to SEQ). */
 enum { HCUI_SEQ = 0, HCUI_KIT = 1, HCUI_BLOCK = 2 };
-enum { HCUI_B_909, HCUI_B_SHERMAN, HCUI_B_MACKIE, HCUI_B_SEQ, HCUI_BLOCKS };
+enum { HCUI_B_909, HCUI_B_SHERMAN, HCUI_B_MACKIE, HCUI_B_SEQ, HCUI_B_KIT, HCUI_BLOCKS };
 
 typedef struct {
     uint8_t screen, block, page, row, b_run, bypass;
@@ -34,7 +34,7 @@ typedef struct {
     uint32_t trig_seen, trig_flash_until, msg_until;
     const char *msg;
     uint8_t have_def;
-    uint8_t def[96];             /* value of every parameter at start-up (B hold = back) */
+    uint8_t def[128];             /* value of every parameter at start-up (B hold = back) */
     uint32_t dirty;              /* != 0: screen must be redrawn */
     uint16_t cpu_pm;             /* audio load in per mille, set by the firmware (0 = hide) */
     uint16_t power_pm;           /* power key hold progress in per mille, set by the firmware
