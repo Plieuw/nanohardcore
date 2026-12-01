@@ -350,7 +350,7 @@ Na een tijdje verscheen **CPU LIMIT**.
   3 van de 64 boven 65 %, gaf al een fout die tot de herstart blijft. Die meting telt ook
   onderbrekingen (scherm naar paneel, BLE) mee.
 - Nu, omdat fase A het hele blok heeft: de native deadline-bewaking (fout 2) blijft
-  zoals hij was. Onze eigen meting is een vangnet: één blok > 95 %, of 8 van de 64 > 90 % (was 80 %, tot beta11)
+  zoals hij was. Onze eigen meting is een vangnet: 3 van de 64 blokken > 95 % (één zo'n blok wordt afgekapt en geteld; tot beta13 gaf één blok al de fout), of 8 van de 64 > 90 % (was 80 %, tot beta11)
   (`FASE_A_SOFT_PERCENT`, `FASE_A_HARD_PERCENT`).
 - Op het scherm:
   - een CPU-meter in de kop (gemiddelde, stappen van 5 %, 2× per s);

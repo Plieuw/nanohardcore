@@ -293,8 +293,16 @@ ipt[0] = INSTR_PER_US / 4.0 / 2.0
 chunk([0.3] * N)
 ipt[0] = INSTR_PER_US / 4.0
 for k in range(4): chunk([0.3] * N)
+# één blok ver over de harde grens (4x te traag, bv. een lange onderbreking): afkappen,
+# niet vergrendelen
+hard_spike = []
+ipt[0] = INSTR_PER_US / 4.0 / 4.0
+chunk([0.3] * N)
+ipt[0] = INSTR_PER_US / 4.0
+for k in range(4): chunk([0.3] * N)
+hard_spike_fault = fault()
 LD = SYM['nc_hc_load']
-res['fase_a'].update(single_spike_fault=fault(), load_avg_pm=struct.unpack('<I', u.mem_read(LD, 4))[0],
+res['fase_a'].update(single_spike_fault=fault(), single_hard_spike_fault=hard_spike_fault, load_avg_pm=struct.unpack('<I', u.mem_read(LD, 4))[0],
                      load_peak_pm=struct.unpack('<I', u.mem_read(LD + 4, 4))[0])
 # CPU-fout -> terug naar de native keten (latch), geen eigen DSP meer
 ipt[0] = INSTR_PER_US / 4.0 / 4.0
@@ -544,7 +552,7 @@ ok = (res['init_bad_count'] != 0 and res['init_bad_rate'] != 0 and res['init_rc'
       and res['fase_c']['empty_state'] == 3 and res['fase_c']['filled_after'] == 2 and res['fase_c']['fault'] == 0
       and res['fase_c']['save_block_load_pct'] < 60 and res['fase_c']['load_block_load_pct'] < 60
       and res['fase_a']['fault_slow_clock'] in (1, 2) and res['fase_a']['native_after_fault']
-      and res['fase_a']['single_spike_fault'] == 0 and res['fase_a']['fault_load_pm'] > 950
+      and res['fase_a']['single_spike_fault'] == 0 and res['fase_a']['single_hard_spike_fault'] == 0 and res['fase_a']['fault_load_pm'] > 950
       and res['fase_a']['native_after_fault_passthrough']
       and res['fase_b']['grace']['returns'] == [7, 7, 7] and res['fase_b']['grace']['native_enc'] == 1
       and res['fase_b']['state'] == 1 and res['fase_b']['pans'][:4] == [1, 0, 1, 0]

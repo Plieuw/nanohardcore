@@ -52,7 +52,7 @@ static unsigned recent_push(Recent *r, int miss)
     return r->count;
 }
 typedef struct {
-    Recent chain, self;
+    Recent chain, self, spike;
     uint32_t calls, overruns, sum, last_chain_ticks;
     uint32_t chain_exc, self_exc, ignored_overruns, gaps;
     int initialized;
@@ -451,14 +451,21 @@ typedef void (*NativeAmp)(void *, float *, float *, void *, uint32_t, void *);
 #define FASE_A_HARD_PERCENT 95           /* één blok hierboven: echt bijna te laat */
 #endif
 #define FASE_A_RECENT_MAX 8              /* zware blokken in de laatste 64 */
+#define FASE_A_SPIKE_MAX 3               /* blokken boven de harde grens in de laatste 64 */
 /* belasting in promille: gemiddelde, piek, bij de fout, native overschrijdingen */
 volatile uint32_t nc_hc_load[4];
-static unsigned guard_finish_a(Guard *g, uint32_t elapsed, uint32_t soft, uint32_t hard)
+/* one block over the hard limit (often an interruption: screen, BLE) is cut short and
+ * counted, not latched: only FASE_A_SPIKE_MAX of them in the last 64 blocks, or too many
+ * heavy blocks, give CPU LIMIT. Real overruns of the audio deadline stay CHAIN LIMIT. */
+static unsigned guard_finish_a(Guard *g, uint32_t elapsed, uint32_t soft, uint32_t hard, int spiked)
 {
     int heavy = elapsed > soft;
     if (heavy) g->self_exc++;
     unsigned recent = recent_push(&g->self, heavy);
-    return elapsed > hard || recent >= FASE_A_RECENT_MAX ? 1 : 0;
+    unsigned spikes = recent_push(&g->spike, spiked || elapsed > hard);
+    if (spikes < FASE_A_SPIKE_MAX && recent < FASE_A_RECENT_MAX) return 0;
+    g->spike.bits = g->self.bits = 0; g->spike.count = g->self.count = 0;   /* fault latches; windows start clean */
+    return 1;
 }
 
 static State fase_a;                 /* .bss: zit als nullen in de payload */
@@ -596,14 +603,15 @@ void nc_hc_dispatch(void *unused, float *in_l, float *in_r, float *out_l, float 
     preset_apply(s);
     seq_report(s);
 
+    int spiked = 0;
     for (uint32_t off = 0; off < frames; off += 32) {
         uint32_t n = frames - off < 32 ? frames - off : 32;
-        if (nc_octave_fault) {                   /* rest van dit blok: zelfde regel als de FX2-route */
+        if (nc_octave_fault || spiked) {         /* rest van dit blok: zelfde regel als de FX2-route */
             bypass_state(s, in_l + off, 0, out_l + off, out_r + off, frames - off, 1);
             break;
         }
         chain_process(&s->chain, in_l + off, out_l + off, out_r + off, n);
-        if (ticks() - start > hard) nc_octave_fault = 1;
+        if (ticks() - start > hard) spiked = 1;  /* dit blok afkappen; vergrendelen pas bij herhaling */
     }
     /* bypass (A+B op de pedal): droog = de ingang, met een ramp van 5 ms */
     float target = nc_hc_bypass ? 1.f : 0.f;
@@ -629,6 +637,6 @@ void nc_hc_dispatch(void *unused, float *in_l, float *in_r, float *out_l, float 
     uint32_t pm = (uint32_t)((float)last * 1000.f / block_ticks);
     nc_hc_load[0] = (nc_hc_load[0] * 31u + pm) / 32u;
     if (nc_hc_stats[0] > 750u && pm > nc_hc_load[1]) nc_hc_load[1] = pm;     /* na 1 s */
-    if (guard_finish_a(&guard_a, last, soft, hard) && !nc_octave_fault) nc_octave_fault = 1;
+    if (guard_finish_a(&guard_a, last, soft, hard, spiked) && !nc_octave_fault) nc_octave_fault = 1;
     if (nc_octave_fault && !nc_hc_load[2]) nc_hc_load[2] = pm ? pm : 1u;   /* belasting op het moment van de fout */
 }
