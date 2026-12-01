@@ -66,7 +66,7 @@ check("Mackie MID +13 dB @2.5 kHz", abs(mi[2500] - 13.2) < 1.0, f"{mi[2500]:+.1f
 sw_lo, sw_hi = (r(run([eq, "0", "1", "0", "0", x])) for x in ("0", "1"))
 check("Mackie MID FREQ sweeps the mid down to ~100 Hz", sw_lo[100] > 10.0 and sw_lo[2500] < 3.0, f"{sw_lo[100]:+.1f} dB @100 Hz, {sw_lo[2500]:+.1f} dB @2.5 kHz")
 check("Mackie MID FREQ sweeps the mid up to ~8 kHz", sw_hi[8000] > 10.0 and sw_hi[500] < 3.0, f"{sw_hi[8000]:+.1f} dB @8 kHz, {sw_hi[500]:+.1f} dB @500 Hz")
-check("Mackie HI +18 dB @12 kHz (+-1.5 dB: the strip runs at 1x since beta17, bilinear warping)", abs(hs[12000] - 18.2) < 1.5, f"{hs[12000]:+.1f} dB")
+check("Mackie HI +18 dB @12 kHz", abs(hs[12000] - 18.2) < 1.0, f"{hs[12000]:+.1f} dB")
 
 # Sherman resonance: no self-oscillation at or below 1.5 kHz, oscillation high up
 rs = run([build("reso", ["test/reso.c", "dsp/sherman.c"])])
