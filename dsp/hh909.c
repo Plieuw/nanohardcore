@@ -14,7 +14,7 @@ void hh909_init(HH909 *h, MetalBank *bank, float fs)
     hh909_set(h, h->tune, h->decay, h->tone, h->level);
 }
 
-void hh909_set(HH909 *h, float tune, float decay, float tone, float level)
+MX_COLD void hh909_set(HH909 *h, float tune, float decay, float tone, float level)
 {
     h->tune = mx_clamp(tune,0,1); h->decay = mx_clamp(decay,0,1);
     h->tone = mx_clamp(tone,0,1); h->level = mx_clamp(level,0,1);

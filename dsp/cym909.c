@@ -15,7 +15,7 @@ void cym909_init(CYM909 *c, MetalBank *bank, float fs)
     cym909_set(c, c->tune, c->decay, c->tone, c->level);
 }
 
-void cym909_set(CYM909 *c, float tune, float decay, float tone, float level)
+MX_COLD void cym909_set(CYM909 *c, float tune, float decay, float tone, float level)
 {
     c->tune = mx_clamp(tune,0,1); c->decay = mx_clamp(decay,0,1);
     c->tone = mx_clamp(tone,0,1); c->level = mx_clamp(level,0,1);

@@ -3,7 +3,7 @@
 
 static const float TOM_BASE[TOM_N] = { 78.f, 118.f, 165.f };
 
-void tom909_init(TOM909 *t, MetalBank *bank, float fs)
+MX_COLD void tom909_init(TOM909 *t, MetalBank *bank, float fs)
 {
     t->fs = fs > 1.f ? fs : 48000.f;
     t->inv_fs = 1.f / t->fs;
@@ -18,7 +18,7 @@ void tom909_init(TOM909 *t, MetalBank *bank, float fs)
     }
 }
 
-void tom909_set(TOM909 *t, int which, float tune, float decay, float level)
+MX_COLD void tom909_set(TOM909 *t, int which, float tune, float decay, float level)
 {
     if (which < 0 || which >= TOM_N) return;
     t->tune[which]  = mx_clamp(tune,  0.f, 1.f);

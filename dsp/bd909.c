@@ -129,7 +129,7 @@ void bd909_set(BD909 *b, float tune, float decay, float attack, float level)
     b->r_dis8 = R58 + VR5 * mx_taper_a(decay);
 }
 
-void bd909_init(BD909 *b, float fs)
+MX_COLD void bd909_init(BD909 *b, float fs)
 {
     char *p = (char *)b;
     for (unsigned i = 0; i < sizeof(*b); i++) p[i] = 0;

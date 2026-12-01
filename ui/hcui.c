@@ -61,6 +61,8 @@ static const Param P[] = {
     U8("KLOK MIDI", SEQ_CC_CLK_MIDI, K_UBOOL, seq.clk_midi), U8("INGANG>BD", SEQ_CC_IN_BD, K_UBOOL, seq.in_bd),
     /* 75 */
     U8("MIDI UIT CH10", SEQ_CC_MIDI_OUT, K_UBOOL, seq.midi_out),
+    /* 76 MACKIE ROUTE: kit through the Sherman (else straight to the Mackie), 2x oversampling */
+    INT("KIT>SHERMAN", 91, K_BOOL, kit_sh), INT("MACKIE 2X", 92, K_BOOL, mk.hq),
 };
 #define NP ((int)(sizeof P / sizeof P[0]))
 #define SEQ_P0 39
@@ -77,7 +79,7 @@ static const Block BLOCKS[HCUI_BLOCKS] = {
     { "909", "909", { 255, 106, 43 }, 2, { { "1", 1, 4 }, { "2", 5, 4 } } },
     { "SHERMAN", "SHRMN", { 242, 194, 48 }, 4,
       { { "F1", 9, 5 }, { "F2", 14, 6 }, { "ADSR", 20, 4 }, { "IN", 24, 4 } } },
-    { "MACKIE", "MACKIE", { 57, 194, 176 }, 2, { { "STRIP", 28, 7 }, { "UIT", 35, 4 } } },
+    { "MACKIE", "MACKIE", { 57, 194, 176 }, 3, { { "STRIP", 28, 7 }, { "UIT", 35, 4 }, { "ROUTE", 76, 2 } } },
     { "SEQ", "SEQ", { 150, 120, 255 }, 1, { { "KLOK", 71, 5 } } },
 };
 #define MACRO 0                      /* TRIG SENS: B on the KIT screen */

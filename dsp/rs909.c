@@ -7,7 +7,7 @@
 #include "rs909.h"
 #include "mathx.h"
 
-void rs909_init(RS909 *r, float fs)
+MX_COLD void rs909_init(RS909 *r, float fs)
 {
     r->fs = fs > 1.f ? fs : 48000.f;
     r->tune = 0.5f;
@@ -23,7 +23,7 @@ void rs909_init(RS909 *r, float fs)
     rs909_set(r, r->tune, r->tone, r->decay, r->level);
 }
 
-void rs909_set(RS909 *r, float tune, float tone, float decay, float level)
+MX_COLD void rs909_set(RS909 *r, float tune, float tone, float decay, float level)
 {
     r->tune  = mx_clamp(tune,  0.f, 1.f);
     r->tone  = mx_clamp(tone,  0.f, 1.f);

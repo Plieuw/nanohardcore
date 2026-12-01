@@ -52,6 +52,7 @@ typedef struct {
      * itself goes through Sherman + Mackie; hits still gate the Sherman ADSR),
      * 2 = AUDIO + 909 (input and the 909 it triggers both go into the Sherman) */
     int   mode;
+    int   kit_sh;      /* CC 91 >= 64: the kit (SD..CB) goes through the Sherman, else straight to the Mackie */
     /* boot safety: after init the chain passes the input dry for CHAIN_GRACE_S seconds,
      * then cross-fades in. A preset that has this effect enabled therefore cannot load
      * the CPU before the stock firmware (USB/MIDI, updater entry) is fully up. */

@@ -27,6 +27,8 @@
  *            18 PAN 19 MUTE (MIDI only) 113 MAIN MIX
  *   Input  : 3 mode (0-63 TRIGGER: input fires the 909, 64+ AUDIO: 909 bypassed, input
  *            goes through Sherman + Mackie)
+ *   Routing: 91 kit (SD..CB) through the Sherman (>= 64; default: straight to the Mackie)
+ *            92 Mackie 2x oversampling (>= 64, default on; off = light, ~20 % less CPU)
  *   Chain  : 114 trigger sensitivity 115 hold-off 116 thru 117 out level
  *            118 Sherman -> Mackie line level 119 auto level
  *   Seq    : 32-39 LENGTH, 40-47 HITS, 48-55 ROTATION, 56-63 ACCENTS (track 1..8; not
@@ -48,9 +50,10 @@
 #define OUT_SCALE 1.1f        /* nominal kick (0.45 V at the main out, TRIM 0 dB) -> -6 dBFS */
 #define CLIP_ONSET_DB 14.f    /* TRIM where the first stage (U40A, ~11.5 dB hot at GAIN detent) clips at nominal level */
 #define WIN_MS 1.5f
-#define AUDIO_IN_GAIN 2.0f      /* AUDIO mode: guitar/line level -> ~kick level into Sherman */
+#define AUDIO_IN_GAIN 2.0f
+#define KIT_DIRECT 3.2f        /* CAL: kit straight to the Mackie at the level it has through the Sherman (defaults) */      /* AUDIO mode: guitar/line level -> ~kick level into Sherman */
 
-void chain_init(Chain *c, float fs)
+MX_COLD void chain_init(Chain *c, float fs)
 {
     char *p = (char *)c;
     for (unsigned i = 0; i < sizeof(*c); i++) p[i] = 0;
@@ -137,7 +140,7 @@ static void seq_play(Chain *c, uint8_t hits, uint8_t acc, int bd_played)
     }
 }
 
-void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
+MX_COLD void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
 {
     uint8_t type = st & 0xF0;
     if (st >= 0xF8) {                              /* MIDI realtime: clock / start / stop */
@@ -240,6 +243,8 @@ void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 116: c->k_thru = v; break;    case 117: c->k_out = v; break;
     case 118: c->k_line = v; break;
     case 119: c->autolvl = d2 >= 64; break;
+    case 91: c->kit_sh = d2 >= 64; break;                    /* kit through the Sherman */
+    case 92: c->mk.hq = d2 >= 64; break;                     /* Mackie 2x oversampling (off = light) */
     
     /* --- Yamaha XG channel CCs (GM2 sound controllers) --- */
     case 71: { /* Harmonic Content -> tone/snappy edge */
@@ -531,12 +536,16 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
             if (c->gate_hold > 0) c->gate_hold--;
             else if (c->notes == 0 && c->fast < c->thr_p * 0.25f) { c->gate = 0; sherman_gate(&c->sh, 0); }
         }
-        float v;
+        float v, kit = 0.f;
         if (c->mode == 1) v = x * VOLT_PER_FS * AUDIO_IN_GAIN;                  /* AUDIO: 909 bypassed */
-        else v = bd909_tick(&c->bd) + kit_tick(c)
-               + (c->mode == 0 ? c->k_thru * x * VOLT_PER_FS : x * VOLT_PER_FS * AUDIO_IN_GAIN);   /* 909 (+AUDIO) */
+        else {
+            kit = kit_tick(c);
+            v = bd909_tick(&c->bd) + (c->kit_sh ? kit : 0.f)
+              + (c->mode == 0 ? c->k_thru * x * VOLT_PER_FS : x * VOLT_PER_FS * AUDIO_IN_GAIN);   /* 909 (+AUDIO) */
+            if (c->kit_sh) kit = 0.f;
+        }
         v = sherman_tick(&c->sh, v);
-        v = mackie_tick(&c->mk, v * LINE_MAX * 2.f * c->k_line);
+        v = mackie_tick(&c->mk, (v + kit * KIT_DIRECT) * LINE_MAX * 2.f * c->k_line);   /* kit: straight onto the line */
         float o = mx_clamp(v * OUT_SCALE * c->k_out * c->autolvl_g, -3.f, 3.f);
         o = o * (27.f + o * o) / (27.f + 9.f * o * o);    /* output soft limiter (Pade tanh) */
         c->mute_g += (c->mute ? -1.f : 1.f) * (1.f / 220.f);          /* 5 ms mute ramp */
