@@ -68,7 +68,7 @@ _Static_assert(sizeof P / sizeof P[0] <= 96, "def[] te klein");
 static const uint8_t INMODE_CC[SEQ_IN_MODES] = { 0, 32, 64, 96, 127 };
 static const char *const INMODE_TXT[SEQ_IN_MODES] = { "AUTO", "PULS", "PULS 24", "AUDIO X1", "AUDIO X4" };
 static const char *const TRACK[SEQ_TRACKS] = { "BD", "SD", "LT", "MT", "HT", "CP", "CH", "OH" };
-#define TRACKS_SOUNDING 1            /* the 909 kit follows: for now only the BD plays */
+#define TRACKS_SOUNDING SEQ_TRACKS   /* every track plays its 909 voice */
 
 typedef struct { const char *name; uint8_t first, count; } Page;
 typedef struct { const char *name, *tag; VecColor color; uint8_t npages; Page pages[4]; } Block;

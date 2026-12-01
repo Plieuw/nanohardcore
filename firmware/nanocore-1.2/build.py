@@ -16,11 +16,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DSP = ['dsp/bd909.c', 'dsp/sherman.c', 'dsp/mackie.c', 'dsp/mkcirc.c', 'dsp/seq.c', 'dsp/chain.c']
+DSP = ['dsp/bd909.c', 'dsp/sd909.c', 'dsp/metal909.c', 'dsp/hh909.c', 'dsp/cym909.c', 'dsp/cb909.c', 'dsp/tom909.c', 'dsp/clap909.c', 'dsp/rs909.c', 'dsp/sherman.c', 'dsp/mackie.c', 'dsp/mkcirc.c', 'dsp/seq.c', 'dsp/chain.c']
 CODE_BASE = 0x400cb880
 FLAGS = ['--target=riscv32-unknown-elf', '-march=rv32imafdc', '-mabi=ilp32d', '-O2',
          '-ffreestanding', '-fno-builtin', '-nostdlib', '-msmall-data-limit=0', '-fno-pic',
          '-mno-relax', '-fno-common', '-Wall', '-Wextra', '-Werror=implicit-function-declaration']
+# the audio path (DSP + adapter) is built for speed; UI and screen for size (-Os): the payload
+# must end before the protected flash sector (0xd0000), max ~92 KB with firmware 1.2
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
 
@@ -33,7 +35,8 @@ def build_elf(out):
     for src in DSP + ['firmware/nanocore-1.2/adapter.c', 'firmware/nanocore-1.2/ui.c',
                       'firmware/nanocore-1.2/screen.c', 'ui/vec.c', 'ui/hcui.c']:
         o = out / (Path(src).stem + '.o'); objs.append(str(o))
-        run('clang', *FLAGS, '-c', str(ROOT / src), '-o', str(o))
+        flags = FLAGS if src in DSP or src.endswith('adapter.c') else [f if f != '-O2' else '-Os' for f in FLAGS]
+        run('clang', *flags, '-c', str(ROOT / src), '-o', str(o))
     for asm in ('device_ui_120.S', 'midi_gate.S'):
         o = out / (Path(asm).stem + '.o'); objs.append(str(o))
         run('clang', *FLAGS, '-c', str(HERE / asm), '-o', str(o))

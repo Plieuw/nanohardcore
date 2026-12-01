@@ -84,7 +84,16 @@ int main(void)
     chain_init(&e, 48000); uint32_t b0 = e.bd_count;
     chain_midi(&e, 0x99, 36, 100); uint32_t b1 = e.bd_count; chain_midi(&e, 0x99, 38, 100); uint32_t b2 = e.bd_count;
     chain_midi(&e, 0x90, 60, 100); uint32_t b3 = e.bd_count;
-    printf("ch10_bd %u ch10_sd %u ch1_any %u\n", b1 - b0, b2 - b1, b3 - b2);
+    printf("ch10_bd %u ch10_sd %u ch1_any %u sd_env %d\n", b1 - b0, b2 - b1, b3 - b2, e.sd.env_lo > 0.f);
+    /* the sequencer plays the kit: step 1 of the default pattern = BD + CH */
+    chain_init(&e, 48000); uint32_t s0 = e.bd_count;
+    chain_midi(&e, 0xFA, 0, 0); chain_midi(&e, 0xF8, 0, 0);
+    printf("seq_kit bd %u ch %d sd %d\n", e.bd_count - s0, e.hh.env_ch > 0.f, e.sd.env_lo > 0.f);
+    /* CC 32: channel 10 = SD tune, other channels = track 1 length (and only that one is stored) */
+    chain_init(&e, 48000); uint8_t l0 = e.seq.t[0].len;
+    chain_midi(&e, 0xB9, 32, 127); int k10 = e.sd.k_tune > 0.99f && e.seq.t[0].len == l0 && e.cc[32] == 0xff;
+    chain_midi(&e, 0xB0, 32, 5); int k1 = e.seq.t[0].len == 5 && e.cc[32] == 5;
+    printf("cc32_split %d %d\n", k10, k1);
     }
     /* presets keep the patterns (CC snapshot) */
     static uint8_t pr[CHAIN_PRESET_BYTES]; chain_preset_save(&c, pr);

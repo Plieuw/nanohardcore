@@ -16,19 +16,30 @@
 #define CHAIN_PRESET_SLOTS 8
 #define CHAIN_PRESET_CHANNEL 15
 #include "bd909.h"
+#include "sd909.h"
+#include "metal909.h"
+#include "hh909.h"
+#include "cym909.h"
+#include "cb909.h"
+#include "tom909.h"
+#include "clap909.h"
+#include "rs909.h"
 #include "sherman.h"
 #include "mackie.h"
 #include "seq.h"
 
 typedef struct {
     float fs;
-    BD909 bd; Sherman sh; Mackie mk;
+    BD909 bd; SD909 sd; MetalBank metal; HH909 hh; CYM909 cym; CB909 cb; TOM909 tom; CLAP909 clap; RS909 rs;
+    Sherman sh; Mackie mk;
     /* trigger detector */
     float k_sens, k_hold, k_thru, k_out, k_line;
     int   autolvl; float autolvl_g;
     /* gate (Sherman ADSR): high from a detected hit while the input stays above the
      * trigger level, at least k_gmin long; or while a MIDI note is held */
     int   gate, gate_hold, notes;
+    /* XG NRPN (drum) */
+    int nrpn_msb, nrpn_lsb;
     float k_gmin, thr_p;
     /* input classifier (sequencer clock): comparator, the event being measured, and the
      * clock-or-trigger vote over the last square events (bit = 1: clock) */
