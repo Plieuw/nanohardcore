@@ -20,7 +20,8 @@ DSP = ['dsp/bd909.c', 'dsp/sd909.c', 'dsp/metal909.c', 'dsp/hh909.c', 'dsp/cym90
 CODE_BASE = 0x400cb880
 FLAGS = ['--target=riscv32-unknown-elf', '-march=rv32imafdc', '-mabi=ilp32d', '-O2',
          '-ffreestanding', '-fno-builtin', '-nostdlib', '-msmall-data-limit=0', '-fno-pic',
-         '-mno-relax', '-fno-common', '-Wall', '-Wextra', '-Werror=implicit-function-declaration']
+         '-mno-relax', '-fno-common', '-Wall', '-Wextra', '-Werror=implicit-function-declaration',
+         '-DHCUI_PORTRAIT_ONLY=1']   # the pedal is used turned: no landscape UI code in flash
 # the audio path (DSP + adapter) is built for speed; UI and screen for size (-Os): the payload
 # must end before the protected flash sector (0xd0000), max ~92 KB with firmware 1.2
 sha = lambda b: hashlib.sha256(b).hexdigest()
