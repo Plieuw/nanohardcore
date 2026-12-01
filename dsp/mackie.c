@@ -207,9 +207,10 @@ static float run2x(Mackie *m, float v)
     y = adaa(&m->cmx, y * m->g_main);                      /* mix bus + main amp */
     /* the 4 cascaded ADAA-1 stages each average two 2x samples (cos(w/2) roll-off);
      * a 13-tap linear-phase FIR restores the top: +-0.3 dB to 18 kHz, -1.7 dB @ 20 kHz */
-    float *h = m->cmp;
-    for (int k = 0; k < 12; k++) h[k] = h[k + 1];
-    h[12] = y;
+    /* mirrored ring: the last 13 samples are always contiguous at h[0..12], no shifting */
+    int ci = m->cmi = m->cmi == 12 ? 0 : m->cmi + 1;
+    m->cmp[ci] = m->cmp[ci + 13] = y;
+    const float *h = &m->cmp[ci + 1];
     y = CMP[0] * h[6];
     for (int k = 1; k <= 6; k++) y += CMP[k] * (h[6 - k] + h[6 + k]);
     return y;
@@ -218,18 +219,21 @@ static float run2x(Mackie *m, float v)
 float mackie_tick(Mackie *m, float v)
 {
     /* halfband interpolation: even = delayed input, odd = halfway sample */
-    float *u = m->up;                                      /* 2*MK_HB history, newest last */
-    for (int k = 0; k < 2 * MK_HB - 1; k++) u[k] = u[k + 1];
-    u[2 * MK_HB - 1] = v;
+    /* mirrored rings: the history is always contiguous (oldest first), no shifting */
+    int ui = m->upi = m->upi == 2 * MK_HB - 1 ? 0 : m->upi + 1;
+    m->up[ui] = m->up[ui + 2 * MK_HB] = v;
+    const float *u = &m->up[ui + 1];                        /* 2*MK_HB history, newest last */
     float even = u[MK_HB - 1], odd = 0.f;
     for (int k = 0; k < MK_HB; k++) odd += HB[k] * (u[MK_HB - 1 - k] + u[MK_HB + k]);
     odd *= 2.f;
     float w0 = run2x(m, even), w1 = run2x(m, odd);
     /* halfband decimation */
-    float *d = m->dn;                                      /* 4*MK_HB+2 history of 2x samples */
-    const int L = 4 * MK_HB + 2;
-    for (int k = 0; k < L - 2; k++) d[k] = d[k + 2];
-    d[L - 2] = w0; d[L - 1] = w1;
+    const int L = 4 * MK_HB + 2;                           /* history of 2x samples */
+    int di = m->dni = m->dni == L - 1 ? 0 : m->dni + 1;
+    m->dn[di] = m->dn[di + L] = w0;
+    di = m->dni = m->dni == L - 1 ? 0 : m->dni + 1;
+    m->dn[di] = m->dn[di + L] = w1;
+    const float *d = &m->dn[di + 1];
     const int c = L - 1 - (2 * MK_HB - 1);                 /* centre tap index (odd phase) */
     float y = 0.5f * d[c];
     for (int k = 0; k < MK_HB; k++) y += HB[k] * (d[c - 1 - 2 * k] + d[c + 1 + 2 * k]);

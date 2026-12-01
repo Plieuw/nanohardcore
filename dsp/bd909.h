@@ -17,6 +17,8 @@ typedef struct {
     /* derived */
     float r_dis9;      /* C9 discharge resistance (R57+VR2) || R26 */
     float r_dis8;      /* C8 discharge resistance (R58+VR5) || R54 */
+    float e9_in, e9_den, e8_in, e8_den;   /* envelope update constants (from bd909_set) */
+    float pm_k, pm;    /* cached 2^k_pitch */
     float a_click_hp;  /* C2/R7 differentiator */
     float g_sk, k_sk;  /* Q9 Sallen-Key LP (TPT SVF form) */
     float a_nlp;       /* R46/C13 noise LP */

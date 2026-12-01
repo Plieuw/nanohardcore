@@ -127,6 +127,9 @@ void bd909_set(BD909 *b, float tune, float decay, float attack, float level)
     b->k_tune = tune; b->k_decay = decay; b->k_attack = attack; b->k_level = level;
     b->r_dis9 = par(R57 + VR2 * mx_taper_a(tune), R26);
     b->r_dis8 = R58 + VR5 * mx_taper_a(decay);
+    /* per-sample constants of the envelope updates (backward Euler) */
+    b->e9_in = b->dt / C9; b->e9_den = 1.f / (1.f + b->dt / (C9 * b->r_dis9));
+    b->e8_in = b->dt / C8; b->e8_den = 1.f / (1.f + b->dt / (C8 * b->r_dis8));
 }
 
 MX_COLD void bd909_init(BD909 *b, float fs)
@@ -134,7 +137,7 @@ MX_COLD void bd909_init(BD909 *b, float fs)
     char *p = (char *)b;
     for (unsigned i = 0; i < sizeof(*b); i++) p[i] = 0;
     b->fs = fs; b->dt = 1.f / fs;
-    b->dir = 1.f;
+    b->dir = 1.f; b->pm = 1.f;   /* 2^0 */
     b->seed = 0x909u;
     b->a_click_hp = mx_rc_coef(C2 * R7, b->dt);
     {   /* unity-gain Sallen-Key: w0 = 1/sqrt(R1R2C1C2), Q = sqrt(R1R2C1C2)/(C4 (R1+R2)) */
@@ -170,12 +173,12 @@ float bd909_tick(BD909 *b)
     /* ENV3: pitch envelope on C9 (backward Euler on the linear discharge) */
     {
         float id = diode_r_current(vp - b->vc9, R21);
-        b->vc9 = (b->vc9 + dt * id / C9) / (1.f + dt / (C9 * b->r_dis9));
+        b->vc9 = (b->vc9 + b->e9_in * id) * b->e9_den;
     }
     /* ENV1: amplitude envelope on C8 */
     {
         float id = diode_r_current(vp - b->vc8, R35);
-        b->vc8 = (b->vc8 + dt * id / C8) / (1.f + dt / (C8 * b->r_dis8));
+        b->vc8 = (b->vc8 + b->e8_in * id) * b->e8_den;
     }
     /* ENV2: attack/noise gate on C12 */
     {
@@ -188,7 +191,8 @@ float bd909_tick(BD909 *b)
         /* pitch mod = scaling the R27 offset & integrator rate together (whole VCO up/down);
          * depth mod = R26 (ENV3 -> CV gain), like the classic Pitch / Tune-Depth mods */
         const float vth = b->cal_vth;                    /* components: VSAT*R50/(R49+R50) */
-        float pm = mx_exp2(b->k_pitch * 1.f), dm = 1.f + b->k_depth;
+        if (b->k_pitch != b->pm_k) { b->pm_k = b->k_pitch; b->pm = mx_exp2(b->k_pitch); }   /* knob: once */
+        float pm = b->pm, dm = 1.f + b->k_depth;
         float vcv = (b->cal_kcv * dm * b->vc9 * (R28 / R26) + 15.f * (R28 / R27)) * pm;
         float step = vcv / (R59 * C14) * dt;
         b->tri += b->dir * step;
@@ -204,8 +208,9 @@ float bd909_tick(BD909 *b)
         /* base drive through R54; soft turn-off around Vbe (softplus) instead of a hard cut */
         float vo = b->vc8 - 0.65f, ie;
         if (vo > 0.3f) ie = vo / R54;
+        else if (vo < -8.f * D_NVT) ie = 0.f;          /* Q12 off (~-110 dB under full level): skip the exps */
         else ie = D_NVT * mx_log(1.f + mx_exp(mx_clamp(vo / D_NVT, -30.f, 30.f))) / R54;
-        body = ie * (mx_exp(vb / VT) - 1.f) * VR4;
+        body = ie != 0.f ? ie * (mx_exp(vb / VT) - 1.f) * VR4 : 0.f;
         /* Q12 / IC11a running out of current/swing: soft saturation -> the measured
          * full-level "hold" at the start of the body; asymmetric because of exp() */
         float sv = b->cal_sat, u = mx_clamp(body / sv, -3.f, 3.f);
