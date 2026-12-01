@@ -162,7 +162,8 @@ typedef struct {                        /* Luban-Lite aicfb_screeninfo (zoals 0x
 
 enum { WAIT = 0, ON = 1, FAULT = 2 };
 /* de eigenaar gebruikt de unit een kwart slag met de klok mee gedraaid: de knoppen (rechts
- * van het staande scherm) zitten dan onder. Het beeld wordt liggend (320x240) getekend. */
+ * van het scherm) zitten dan onder. Het paneel is liggend (320x240, panel-st7789); het beeld
+ * wordt een kwart slag gedraaid getekend en is dan staand (240x320) voor wie kijkt. */
 #ifndef NC_SCREEN_TURNED
 #define NC_SCREEN_TURNED 1
 #endif
@@ -296,7 +297,7 @@ static void present(uint32_t now, int boot)
     uint32_t bytes = f->bpp / 8, size = f->stride * f->height;   /* buffer 2 = fb + size, zoals native */
     uint8_t *buf = f->framebuffer + S.back * size;
     VecFb fb = { buf, (int)f->width, (int)f->height, (int)(f->stride / bytes), (int)f->bpp, 0 };
-    if (NC_SCREEN_TURNED && fb.w < fb.h) { fb.w = (int)f->height; fb.h = (int)f->width; fb.rot = 1; }   /* liggend */
+    if (NC_SCREEN_TURNED) { fb.w = (int)f->height; fb.h = (int)f->width; fb.rot = 1; }   /* kwart slag: 320x240 paneel -> staand beeld */
     if (boot) vec_boot(&fb, now - S.boot_t0);
     else hcui_render(&S.ui, &fb, nc_hc_chain(), now);
     ((CleanFn)DCACHE_CLEAN)(buf, (int)size);

@@ -317,7 +317,7 @@ u.mem_write(SYM['nc_octave_fault'], b'\0\0\0\0')
 #    nc_hc_enc_dispatch; aicfb, pinnen en de native LVGL/knop-functies onderschept.
 FBMEM, HANDLE = 0x301a0000, 0x30190000
 # zoals de pedal het waarschijnlijk meldt: portret, bpp-veld 0, ioctl != 0, smem_len = 1 frame
-fbinfo = {'format': 14, 'bpp': 0, 'w': 240, 'h': 320, 'rc': 0xffffffff, 'frames': 1}
+fbinfo = {'format': 14, 'bpp': 0, 'w': 320, 'h': 240, 'rc': 0xffffffff, 'frames': 1}   # panel-st7789, liggend
 pans, native = [], {'lvgl': 0, 'enc': 0}
 pwr = {'ms': 0, 'posted': []}                             # aan/uit-knop: druktijd en wat de Livtra-UI kreeg
 pins = {39: 1, 75: 1}                                     # 1 = losgelaten (actief laag)
@@ -368,7 +368,7 @@ _, n_take = ui_at(3020)                                   # overname + eerste bo
 _, n_boot = ui_at(3020 + 2000)                            # bootframe op t = 2000
 W_, H_ = fbinfo['w'], fbinfo['h']
 frame = bytes(u.mem_read(FBMEM + W_ * 2 * H_ * pans[-1], W_ * 2 * H_))
-subprocess.run([str(ROOT / 'build/vecshot'), str(ROOT / 'build'), 'r', '2000'], check=True)   # gedraaid paneel
+subprocess.run([str(ROOT / 'build/vecshot'), str(ROOT / 'build'), 't', '2000'], check=True)   # 320x240 paneel, gedraaid
 ref = (ROOT / 'build/boot_02000.ppm').read_bytes()[-W_ * H_ * 3:]
 same = 0
 for i in range(W_ * H_):
@@ -463,7 +463,7 @@ beeps = sum(1 for a_, b_ in zip(energy, energy[1:]) if a_ < 0.05 <= b_)
 call(SYM['nc_hc_ui_cc'], (113, 95))
 res['fase_b'].update(diag_code=struct.unpack('<I', u.mem_read(DG, 4))[0], diag_beeps_heard=beeps, diag_peak=round(max(energy), 3))
 # geen herkenbaar native display: geen overname, alles native, reden 7
-u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=240, h=320); fake_disp(); u.mem_write(DISP + 0x28, struct.pack('<I', 0x40001234))
+u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=320, h=240); fake_disp(); u.mem_write(DISP + 0x28, struct.pack('<I', 0x40001234))
 ui_at(100); ui_at(3200); ui_at(3300)
 res['fase_b'].update(no_disp_state=scr(0), no_disp_reason=scr(1))
 fake_disp()
@@ -472,7 +472,7 @@ fake_disp()
 #    verzender 0x4001854c (7-bit inpakken + framing). Onderschept: de USB-schrijffunctie
 #    en de flash-leesfuncties (die geven een bekend patroon).
 import hashlib
-u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=240, h=320)
+u.mem_write(sa, bytes(ss)); fbinfo.update(format=14, w=320, h=240)
 ui_at(100); ui_at(3200)
 STUB, PART, SPLN = 0x30170000, 0x30171000, 5000
 u.mem_write(STUB, bytes.fromhex('67800000'))               # ret

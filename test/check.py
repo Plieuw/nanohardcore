@@ -220,7 +220,7 @@ check("ui: A+B short is still bypass, not presets", g["preset_short"] == "1", g[
 m = re.search(r"draw screens (\d+) outside (\d+)", o)
 check("ui: all screens 16/32 bit, landscape/portrait/turned, inside the buffer", m.group(2) == "0", f"{m.group(1)} schermen")
 m2 = re.search(r"rotated_diff (\d+)", o)
-check("ui: turned panel (quarter turn clockwise) shows exactly the landscape picture", m2 and m2.group(1) == "0", m2 and m2.group(1))
+check("ui: turned panel (quarter turn clockwise) shows exactly the picture, both panel shapes", m2 and m2.group(1) == "0", m2 and m2.group(1))
 
 # robustness: one invalid input sample (NaN / inf / 3e38) must not poison the chain
 bi = build("badin", ["test/badin.c", *DSP])
