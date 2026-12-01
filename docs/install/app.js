@@ -14,7 +14,7 @@ const TESTS = { 'zonder-ui': 'test-zonder-ui-1.2.json' };
 const TEST = TESTS[new URLSearchParams(location.search).get('test')] || null;
 const manifestPromise = load(TEST || 'hardcore-1.2.json');
 // eerdere uitgaven: worden herkend en via de opgeslagen stock-backup geüpgraded of teruggezet
-const OLDER = ['hardcore-1.2-r1.json', 'hardcore-1.2-r2.json', 'hardcore-1.2-r3.json', 'hardcore-1.2-r4.json', 'hardcore-1.2-r5.json', 'hardcore-1.2-r6.json', 'hardcore-1.2-r7.json', 'hardcore-1.2-r8.json', 'hardcore-1.2-r9.json', 'hardcore-1.2-r10.json', 'hardcore-1.2-r11.json', 'hardcore-1.2-r12.json', 'hardcore-1.2-r13.json', 'hardcore-1.2-r14.json', 'hardcore-1.2-r15.json', 'hardcore-1.2-r16.json', 'hardcore-1.2-r17.json',
+const OLDER = ['hardcore-1.2-r1.json', 'hardcore-1.2-r2.json', 'hardcore-1.2-r3.json', 'hardcore-1.2-r4.json', 'hardcore-1.2-r5.json', 'hardcore-1.2-r6.json', 'hardcore-1.2-r7.json', 'hardcore-1.2-r8.json', 'hardcore-1.2-r9.json', 'hardcore-1.2-r10.json', 'hardcore-1.2-r11.json', 'hardcore-1.2-r12.json', 'hardcore-1.2-r13.json', 'hardcore-1.2-r14.json', 'hardcore-1.2-r15.json', 'hardcore-1.2-r16.json', 'hardcore-1.2-r17.json', 'hardcore-1.2-r18.json',
   ...(TEST ? ['hardcore-1.2.json'] : Object.values(TESTS))];
 const olderPromise = Promise.all(OLDER.map(load));
 // laat zien welke uitgave deze pagina installeert (een testversie valt op)
