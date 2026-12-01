@@ -154,6 +154,7 @@ MX_COLD void sherman_init(Sherman *s, float fs)
     s->a_rdc = mx_rc_coef(1.f / (2.f * MX_PI * 8.f), s->dt);
     s->a_sm = mx_rc_coef(0.012f, s->dt);              /* 12 ms glide on knob moves */
     sherman_update(s);
+    s->in_k = -1.f;                         /* input gain: computed on the first sample */
 }
 
 void sherman_gate(Sherman *s, int on)
@@ -201,7 +202,8 @@ float sherman_tick(Sherman *s, float x)
     /* ---- input level; the overdrive is evaluated at the clock edges (see below):
      * the LTC1060 samples the continuous, already distorted signal, so harmonics of
      * the drive above fs/2 fold down by the filter clock, exactly as in hardware. ---- */
-    float xg = x * mx_exp2((s->k_in * 60.f - 20.f) * 0.16609640f);  /* -20..+40 dB, unity at 1/3 */
+    if (s->k_in != s->in_k) { s->in_k = s->k_in; s->in_g = mx_exp2((s->k_in * 60.f - 20.f) * 0.16609640f); }
+    float xg = x * s->in_g;                                     /* -20..+40 dB, unity at 1/3 */
     /* "OVER" region: the top of the INPUT knob also raises a hard second stage and pushes
      * extra highs into it (sharper edges, more bite) */
     float ov = s->k_in > OVER_K0 ? (s->k_in - OVER_K0) * (1.f / (1.f - OVER_K0)) : 0.f;
