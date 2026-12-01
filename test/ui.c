@@ -125,10 +125,10 @@ int main(void)
 
     /* 3. drawing: every screen, 16 and 32 bit, landscape and portrait, no writes outside */
     int gbad = 0, screens = 0;
-    for (int orient = 0; orient < 2; orient++) for (int bpp = 16; bpp <= 32; bpp += 16) {
-        int w = orient ? 240 : 320, h = orient ? 320 : 240;
+    for (int orient = 0; orient < 3; orient++) for (int bpp = 16; bpp <= 32; bpp += 16) {
+        int w = orient == 1 ? 240 : 320, h = orient == 1 ? 320 : 240;   /* 2: 240x320 panel turned */
         for (int i = 0; i < STRIDE * 340; i++) { B16[i] = 0x5a5a; B32[i] = 0x5a5a5a5au; }
-        VecFb fb = { bpp == 32 ? (void *)(B32 + 4 * STRIDE) : (void *)(B16 + 4 * STRIDE), w, h, STRIDE, bpp };
+        VecFb fb = { bpp == 32 ? (void *)(B32 + 4 * STRIDE) : (void *)(B16 + 4 * STRIDE), w, h, STRIDE, bpp, orient == 2 };
         HcUi v; hcui_init(&v); v.msg = "BYPASS"; v.msg_until = 99999;
         hcui_render(&v, &fb, &C, 10); screens++;
         for (int b = 0; b < HCUI_BLOCKS; b++) for (int p = 0; p < 4; p++) {
@@ -142,8 +142,16 @@ int main(void)
         hcui_render(&v, &fb, &C, 10); screens++;
         v.pmode = 0; v.power_pm = 0;
         vec_boot(&fb, 3000); screens++;
-        if (!guard_ok(w, h, bpp)) gbad++;
+        if (!guard_ok(orient == 2 ? h : w, orient == 2 ? w : h, bpp)) gbad++;
     }
-    printf("draw screens %d outside %d\n", screens, gbad);
+    /* the turned panel shows exactly the landscape picture, a quarter turn: column = y,
+     * row = 319 - x */
+    static uint16_t L16[320 * 240], T16[240 * 320];
+    VecFb fl = { L16, 320, 240, 320, 16, 0 }, ft = { T16, 320, 240, 240, 16, 1 };
+    HcUi v; hcui_init(&v); v.screen = HCUI_SEQ;
+    hcui_render(&v, &fl, &C, 10); hcui_render(&v, &ft, &C, 10);
+    int rot_bad = 0;
+    for (int y = 0; y < 240; y++) for (int x = 0; x < 320; x++) rot_bad += L16[y * 320 + x] != T16[(319 - x) * 240 + y];
+    printf("draw screens %d outside %d rotated_diff %d\n", screens, gbad, rot_bad);
     return 0;
 }

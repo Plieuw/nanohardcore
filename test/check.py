@@ -218,7 +218,9 @@ check("ui: preset screen: A press loads once", g["preset_load"] == "1", g["prese
 check("ui: preset screen: A hold and 8 s idle close it without saving or loading", g["preset_cancel"] == "1" and g["preset_idle"] == "1", f"{g['preset_cancel']}/{g['preset_idle']}")
 check("ui: A+B short is still bypass, not presets", g["preset_short"] == "1", g["preset_short"])
 m = re.search(r"draw screens (\d+) outside (\d+)", o)
-check("ui: all screens 16/32 bit, landscape/portrait, inside the buffer", m.group(2) == "0", f"{m.group(1)} schermen")
+check("ui: all screens 16/32 bit, landscape/portrait/turned, inside the buffer", m.group(2) == "0", f"{m.group(1)} schermen")
+m2 = re.search(r"rotated_diff (\d+)", o)
+check("ui: turned panel (quarter turn clockwise) shows exactly the landscape picture", m2 and m2.group(1) == "0", m2 and m2.group(1))
 
 # robustness: one invalid input sample (NaN / inf / 3e38) must not poison the chain
 bi = build("badin", ["test/badin.c", *DSP])
