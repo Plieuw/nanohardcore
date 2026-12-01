@@ -292,8 +292,14 @@ static void controls(State *s, const float *p)
 
 /* DSP opnieuw beginnen (effect gekozen, preset gewisseld): knoppen behouden, een
  * lopende opstart-grace behouden, anders een korte fade-in */
+/* na een herstart van de keten (overname, ander preset): het eerste blok draait chain_init
+ * (~4 blokken werk) en loopt zeker over zijn deadline. Die overlopen zijn bekend en eenmalig;
+ * CHAIN LIMIT telt ze niet mee in de eerste SETTLE_BLOCKS (~85 ms). */
+#define SETTLE_BLOCKS 64u
+static uint32_t settle_blocks;
 static void restart(State *s)
 {
+    settle_blocks = SETTLE_BLOCKS;
     int grace = s->chain.grace_left;
     chain_init(&s->chain, s->rate);
     s->chain.grace_left = grace > 0 ? grace : 0; s->chain.wet_g = 0.f;
@@ -362,8 +368,9 @@ void nc_octave_process(void *family, const float *left, const float *right,
     if (subtype != 8 || !enabled || !*enabled || !s) { bypass(left, right, out_left, out_right, frames, stereo); return; }
 
     uint32_t overruns = word(AUDIO_OVERRUNS), calls = word(AUDIO_CALLS);
-    if (!nc_octave_fault && guard_observe(&guard, calls, overruns, word(AUDIO_SUM), word(AUDIO_DEADLINE)))
-        nc_octave_fault = 2;
+    unsigned chain_fault = guard_observe(&guard, calls, overruns, word(AUDIO_SUM), word(AUDIO_DEADLINE));
+    if (settle_blocks) { settle_blocks--; chain_fault = 0; guard.chain.bits = 0; guard.chain.count = 0; }
+    if (!nc_octave_fault && chain_fault) nc_octave_fault = 2;
     if (nc_octave_fault) { bypass_state(s, left, right, out_left, out_right, frames, stereo); return; }
 
     uint64_t start = ticks();
@@ -556,6 +563,7 @@ static void fase_a_start(void)
     memset(s, 0, sizeof(State));
     s->rate = rate == 44100u ? 44100.f : 48000.f;
     chain_init(&s->chain, s->rate);
+    settle_blocks = SETTLE_BLOCKS;                  /* dit blok loopt over: niet meetellen */
     chain_device_controls(&s->chain, CHAIN_DEV_DEFAULTS);   /* zet ook het CPU-plafond */
     for (unsigned i = 0; i < CHAIN_DEV_CONTROLS; i++) s->controls[i] = CHAIN_DEV_DEFAULTS[i];
     s->valid = 1;
@@ -586,7 +594,9 @@ void nc_hc_dispatch(void *unused, float *in_l, float *in_r, float *out_l, float 
     nc_hc_fase_a[2]++; nc_hc_fase_a[3] = 0;
 
     uint32_t overruns = word(AUDIO_OVERRUNS), calls = word(AUDIO_CALLS);
-    if (guard_observe(&guard_a, calls, overruns, word(AUDIO_SUM), word(AUDIO_DEADLINE)) && !nc_octave_fault) {
+    unsigned chain_fault = guard_observe(&guard_a, calls, overruns, word(AUDIO_SUM), word(AUDIO_DEADLINE));
+    if (settle_blocks) { settle_blocks--; chain_fault = 0; guard_a.chain.bits = 0; guard_a.chain.count = 0; }
+    if (chain_fault && !nc_octave_fault) {
         nc_octave_fault = 2; nc_hc_load[2] = nc_hc_load[0];
     }
     nc_hc_load[3] = guard_a.chain_exc;

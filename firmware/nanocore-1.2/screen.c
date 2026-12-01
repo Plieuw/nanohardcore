@@ -397,7 +397,8 @@ uint32_t nc_hc_ui_tick(void)
     }
     uint32_t since = now - S.last_draw;
     if (now - S.boot_t0 < VEC_BOOT_MS) {
-        if (since >= 50u) present(now, 1);                /* opstartscherm: ~20 fps */
+        if (since >= 100u) present(now, 1);               /* opstartscherm: ~10 fps. Een frame kost ~11 ms;
+                                                           * op 20 fps at het met een lopende klok de audio op */
     } else if (since >= 16u) {
         /* alleen tekenen als het beeld verandert. Een knop: meteen (tot ~60 fps). Alleen
          * beweging (sequencerstap, triggerlampje, MIDI): hoogstens UI_ANIM_MS. Een frame
