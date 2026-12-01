@@ -53,8 +53,9 @@ int vec_text_segments(const char *s);
 int vec_has_glyphs(const char *s);
 
 /* boot screen: deterministic function of time since power-up of the UI (ms).
- * Starfield warp, NANOHARDCORE drawn stroke by stroke in extruded vector letters,
- * then BY PLIEUWSKI. Fully built at VEC_BOOT_BUILT_MS, holds (with slow stars) after. */
+ * A calm, slowly drifting starfield, NANOHARDCORE drawn stroke by stroke in extruded vector
+ * letters, then BY PLIEUWSKI and an even loading bar until VEC_BOOT_MS.
+ * Title fully built at VEC_BOOT_BUILT_MS. */
 #define VEC_BOOT_BUILT_MS 2600u
 #define VEC_BOOT_MS 3600u
 void vec_boot(VecFb *fb, uint32_t t_ms);
