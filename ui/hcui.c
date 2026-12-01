@@ -216,7 +216,6 @@ static void show_knob(HcUi *u, int which)          /* show the page of that knob
     blk_pi(u->block, which ? u->rb : u->ra, &pg, &row);
     u->page = (uint8_t)pg; u->row = (uint8_t)row;
 }
-static int sel_param(const HcUi *u) { int i = knob_param(u, u->last); return i < 0 ? 0 : i; }
 
 static void say(HcUi *u, uint32_t now, const char *m) { u->msg = m; u->msg_until = now + 1200u; }
 
@@ -471,14 +470,12 @@ static float hcos(float x) { return hsin(x + 1.57079633f); }
 /* the sequencer: every track as a step strip (one cell = one 16th for every track, so
  * different lengths line up in time) and the chosen track as a euclidean circle */
 /* the two help lines at the bottom, scaled to fit, never cut */
-static void help(VecFb *fb, float W, float H, const char *l1, const char *l2)
+/* one help line at the bottom, as large as fits (8 px at most), never cut */
+static void help(VecFb *fb, float W, float H, const char *l)
 {
-    const char *l[2] = { l1, l2 };
-    for (int k = 0; k < 2; k++) {
-        float hs = 6.f, tw = vec_text_width(l[k], hs);
-        if (tw > W - 10.f) hs *= (W - 10.f) / tw;
-        vec_text(fb, 5.f, H - 25.f + 10.f * (float)k, hs, 0.f, l[k], MUTED, .72f, 0);
-    }
+    float hs = 8.f, tw = vec_text_width(l, hs);
+    if (tw > W - 10.f) hs *= (W - 10.f) / tw;
+    vec_text(fb, 5.f, H - 16.f, hs, 0.f, l, MUTED, .8f, 0);
 }
 
 static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
@@ -496,7 +493,7 @@ static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
         float y = y0 + rh * (float)k, base = y + rh - 4.f;
         VecColor col = sounding ? BD : SC;
         if (sel) { vec_text(fb, 2.f, y + 5.f, 7.f, 0.f, ">", col, 1.f, 0); rect(fb, x0 - 3.f, y + 1.f, (float)n * cw + 4.f, rh - 2.f, col, .3f); }
-        vec_text(fb, 10.f, y + 5.f, 7.f, 0.f, TRACK[k], sel ? TXT : sounding ? MUTED : DIM, sel ? 1.f : .85f, 0);
+        vec_text(fb, 10.f, y + 4.f, 9.f, 0.f, TRACK[k], sel ? TXT : sounding ? MUTED : DIM, sel ? 1.f : .85f, 0);
         for (int i = 0; i < n; i++) {
             float x = x0 + cw * ((float)i + .5f);
             int hit = t->hit_mask >> i & 1u, acc = t->acc_mask >> i & 1u;
@@ -538,10 +535,10 @@ static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
         int pi = SEQ_P0 + 4 * (u->trk % SEQ_TRACKS) + p, isa = p == 1, isb = p == u->sparam, s = isa || isb;
         float x = gx + gw * (float)(p % 2), y = gy + gh * (float)(p / 2);
         if (s) rect(fb, x, y, gw - 4.f, gh - 4.f, col, 1.f);
-        if (s) text_r(fb, x + gw - 8.f, y + 2.f, 6.f, isa ? "A" : "B", col, 1.f);
-        vec_text(fb, x + 4.f, y + 2.f, 7.f, 0.f, LBL[p], s ? TXT : MUTED, .9f, 0);
+        if (s) text_r(fb, x + gw - 8.f, y + 2.f, 8.f, isa ? "A" : "B", col, 1.f);
+        vec_text(fb, x + 4.f, y + 2.f, 8.f, 0.f, LBL[p], s ? TXT : MUTED, .9f, 0);
         hcui_param_text(c, pi, v);
-        text_r(fb, x + gw - 8.f, y + 10.f, 9.f, v, s ? TXT : MUTED, 1.f);
+        text_r(fb, x + gw - 8.f, y + 11.f, 10.f, v, s ? TXT : MUTED, 1.f);
     }
     /* clock sources */
     char ck[24]; char *e = ck;
@@ -558,9 +555,9 @@ static void draw_seq(HcUi *u, VecFb *fb, const Chain *c, float W, float H)
     if (c->seq.clk_midi) { if (e != ck) e = put_str(e, " "); e = put_str(e, "MIDI"); }
     if (e == ck) put_str(e, "GEEN KLOK");
     if (land) text_r(fb, W - 6.f, 26.f, 6.f, ck, MUTED, .8f);
-    else vec_text(fb, gx, gy + 2.f * gh + 4.f, 6.f, 0.f, ck, MUTED, .8f, 0);
+    else vec_text(fb, gx, gy + 2.f * gh + 4.f, 8.f, 0.f, ck, MUTED, .8f, 0);
     if (!sounding) vec_text(fb, land ? 206.f : gx, land ? 188.f : gy + 2.f * gh + 14.f, 5.f, 0.f, "KLANK VOLGT (909-KIT)", DIM, .9f, 0);
-    help(fb, W, H, "A: HITS  B: LEN/ROT/ACC  A DRUK: SPOOR  B DRUK: KIES", "B LANG: KLANK  A+B: BYPASS");
+    help(fb, W, H, "A DRUK: SPOOR  B LANG: KLANK");
 }
 
 int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
@@ -615,13 +612,13 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             int f = k == u->block;
             rect(fb, x, y, bw, bh, f ? bk->color : DIM, f ? 1.f : .55f);
             if (f) rect(fb, x + 2.f, y + 2.f, bw - 4.f, bh - 4.f, bk->color, .35f);
-            vec_text(fb, x + 5.f, y + 6.f, 8.f, 0.f, bk->tag, bk->color, f ? 1.f : .7f, 0);
+            vec_text(fb, x + 5.f, y + 6.f, 10.f, 0.f, bk->tag, bk->color, f ? 1.f : .7f, 0);
             int pi = HOME_KEY[k];
             hcui_param_text(c, pi, val);
             if (cols == 1) {                               /* stacked: picture left, value right */
                 icon(fb, k, x + 6.f, y + 20.f, bw * .55f, bh - 28.f, bk->color, f ? .9f : .5f);
-                text_r(fb, x + bw - 6.f, y + bh * .5f - 12.f, 7.f, P[pi].label, MUTED, .8f);
-                text_r(fb, x + bw - 6.f, y + bh * .5f, 10.f, val, TXT, 1.f);
+                text_r(fb, x + bw - 6.f, y + bh * .5f - 14.f, 9.f, P[pi].label, MUTED, .85f);
+                text_r(fb, x + bw - 6.f, y + bh * .5f, 13.f, val, TXT, 1.f);
             } else {
                 icon(fb, k, x + 6.f, y + 20.f, bw - 12.f, bh * .34f, bk->color, f ? .9f : .5f);
                 vec_text(fb, x + 5.f, y + bh - 30.f, 7.f, 0.f, P[pi].label, MUTED, .8f, 0);
@@ -630,7 +627,7 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             if (k < HCUI_BLOCKS - 1 && cols == HCUI_BLOCKS)
                 vec_text(fb, x + bw + 1.f, y + bh * .5f - 3.f, 6.f, 0.f, ">", DIM, .8f, 0);
         }
-        help(fb, W, H, "A/B DRAAIEN: BLOK  B LANG: OPENEN", "A LANG: SEQ  A+B: BYPASS  A+B LANG: PRESETS");
+        help(fb, W, H, "B LANG: OPEN  A LANG: SEQ");
     } else {
         const Block *bk = &BLOCKS[u->block];
         const Page *pg = &bk->pages[u->page];
@@ -638,7 +635,7 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
          * maximaal 4 rijen, liggend (320x240) 4 kolommen en maximaal 2 rijen. De
          * encoder kiest nog steeds per rij. */
         int cols = W > H ? 4 : 2, rows = (pg->count + cols - 1) / cols;
-        float top = 29.f, bottom = 25.f, cellw = (W - 20.f) / (float)cols;
+        float top = 29.f, bottom = 20.f, cellw = (W - 20.f) / (float)cols;
         float cellh = (H - top - bottom) / (float)rows;
         float rad = cellh < 78.f ? 15.f : cellh < 100.f ? 19.f : 22.f;
         for (int r = 0; r < pg->count; r++) {
@@ -649,11 +646,12 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             float I = selected ? 1.f : .62f;
             if (selected) rect(fb, 7.f + cellw * (float)col, top + cellh * (float)row + 2.f,
                                cellw - 4.f, cellh - 4.f, bk->color, .35f);
-            if (selected) vec_text(fb, 11.f + cellw * (float)col, top + cellh * (float)row + 5.f, 7.f, 0.f,
+            if (selected) vec_text(fb, 11.f + cellw * (float)col, top + cellh * (float)row + 5.f, 9.f, 0.f,
                                    isa && isb ? "AB" : isa ? "A" : "B", bk->color, 1.f, 0);
             hcui_param_text(c, pi, val);
-            float nw = vec_text_width(P[pi].label, 7.f);
-            vec_text(fb, cx - nw * .5f, cy - rad - 12.f, 7.f, 0.f, P[pi].label,
+            float lh = 9.f, nw = vec_text_width(P[pi].label, lh);
+            if (nw > cellw - 26.f) { lh *= (cellw - 26.f) / nw; nw = cellw - 26.f; }
+            vec_text(fb, cx - nw * .5f, cy - rad - 13.f, lh, 0.f, P[pi].label,
                      selected ? TXT : MUTED, I, 0);
             int mod = 0, modneg = 0;
             if (u->block == HCUI_B_SHERMAN && (pi == 9 || (pi == 14 && !c->sh.harm))) {   /* HARMONICS: F2 volgt F1 */
@@ -664,8 +662,8 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
             int v = hcui_param_get(c, pi);
             if (is_switch(pi)) v = v ? 127 : 0;
             knob(fb, cx, cy + 2.f, rad, v, selected, bk->color, mod, modneg, P[pi].kind == K_PM);
-            float vw = vec_text_width(val, 8.f);
-            vec_text(fb, cx - vw * .5f, cy + rad + 13.f, 8.f, 0.f, val, selected ? TXT : MUTED, I, 0);
+            float vw = vec_text_width(val, 11.f);
+            vec_text(fb, cx - vw * .5f, cy + rad + 11.f, 11.f, 0.f, val, selected ? TXT : MUTED, I, 0);
             if (mod)                           /* legenda van de blauwe ring, links in de cel */
                 vec_text(fb, 10.f + cellw * (float)col + 4.f, cy + rad + 14.f, 5.f, 0.f, "ENV",
                          (VecColor){ 92, 178, 255 }, .8f, 0);
@@ -677,9 +675,8 @@ int hcui_render(HcUi *u, VecFb *fb, const Chain *c, uint32_t now)
         }
         /* both knobs, also when the other one sits on another page */
         char ab[48]; char *e = put_str(ab, "A ");
-        e = put_str(e, P[knob_param(u, 0)].label); e = put_str(e, "  B "); e = put_str(e, P[knob_param(u, 1)].label);
-        e = put_str(e, "  CC "); put_int(e, P[sel_param(u)].cc);
-        help(fb, W - 40.f, H, ab, "A/B DRUK: VOLGENDE  A LANG: TERUG");
+        e = put_str(e, P[knob_param(u, 0)].label); e = put_str(e, "  B "); put_str(e, P[knob_param(u, 1)].label);
+        help(fb, W - 30.f, H, ab);
     }
 
     if (c == 0) text_r(fb, W - 8.f, H - 30.f, 7.f, "KETEN START...", MUTED, .8f);

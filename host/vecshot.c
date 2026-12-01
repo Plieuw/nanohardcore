@@ -1,6 +1,7 @@
 /* vecshot.c - render vector UI frames on the host to PPM (for review and tests).
  * usage: vecshot OUTDIR [p|r] t_ms [t_ms ...]   -> OUTDIR/boot_<t>.ppm
- * p = portrait 240x320; r = a 240x320 panel turned a quarter turn clockwise (picture 320x240) */
+ * p = portrait 240x320; r = a 240x320 panel turned a quarter turn clockwise (picture 320x240);
+ * t = a 320x240 panel turned a quarter turn clockwise (picture 240x320; the NanoCore) */
 #include <stdio.h>
 #include <stdlib.h>
 #include "../ui/vec.h"
@@ -13,6 +14,7 @@ int main(int argc, char **argv)
     int pw = VEC_W, ph = VEC_H;                     /* the buffer as stored */
     if (argc > 2 && argv[2][0] == 'p') { fb.w = VEC_H; fb.h = VEC_W; fb.stride = VEC_H; pw = VEC_H; ph = VEC_W; a0 = 3; }   /* portrait 240x320 */
     if (argc > 2 && argv[2][0] == 'r') { fb.stride = VEC_H; fb.rot = 1; pw = VEC_H; ph = VEC_W; a0 = 3; }                  /* turned panel */
+    if (argc > 2 && argv[2][0] == 't') { fb.w = VEC_H; fb.h = VEC_W; fb.stride = VEC_W; fb.rot = 1; a0 = 3; }             /* NanoCore */
     for (int a = a0; a < argc; a++) {
         unsigned t = (unsigned)atoi(argv[a]);
         vec_boot(&fb, t);
