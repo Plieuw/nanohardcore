@@ -6,7 +6,6 @@
 #include "mkcirc.h"
 
 typedef struct { float x1, F1; } MkAdaa;
-#define MK_HB 10           /* odd halfband taps */
 
 typedef struct {
     float fs, dt;
@@ -23,8 +22,7 @@ typedef struct {
     float rg, g40, g_main, a_unity;
     McCirc eq;
     /* oversampling */
-    float up[4 * MK_HB], dn[2 * (4 * MK_HB + 2)];   /* mirrored rings */
-    int   upi, dni;
+    float hf1, hf2;                                /* 3-tap high boost after the ADAA stage */
     /* clip states */
     MkAdaa c7a, c7b;
     float mc_scratch[MC_SCRATCH];   /* mc_build work area (off the stack) */

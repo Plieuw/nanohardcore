@@ -26,6 +26,7 @@ typedef struct {
     /* knobs (0..1 unless noted) */
     float k_in;          /* input level -20..+40 dB (unity at 1/3): drive into overdrive */
     float in_k, in_g;    /* cached input gain for k_in (in_k < 0: not yet computed) */
+    float fc1c, fc2c; uint32_t fc_n;   /* cutoffs, recomputed every 4th sample */
     int   hi_sw;         /* 0 = HI cut, 1 = flat, 2 = HI boost */
     int   limit;         /* LIMIT switch: -6 dB into the filters, room for self-oscillation */
     float k_f1, k_f2;    /* cutoffs */

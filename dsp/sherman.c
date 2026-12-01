@@ -257,8 +257,13 @@ float sherman_tick(Sherman *s, float x)
             f->sm_damp  = f->damp  + a * (f->sm_damp  - f->damp);
         }
     }
-    float fc1 = sherman_mod_fc(s, s->sm_f1, s->k_env1, s->env);
-    fc1 = mx_clamp(fc1, 0.3f, s->fmax);
+    /* the cutoffs (two exp2) every 4th sample: the knobs glide and the ADSR moves slowly
+     * against 83 us (beta20, CPU) */
+    if ((s->fc_n++ & 3u) == 0u) {
+        s->fc1c = mx_clamp(sherman_mod_fc(s, s->sm_f1, s->k_env1, s->env), 0.3f, s->fmax);
+        if (s->harm <= 0) s->fc2c = mx_clamp(sherman_mod_fc(s, s->sm_f2, s->k_env2, s->env), 0.3f, s->fmax);
+    }
+    float fc1 = s->fc1c;
     float fclk1 = fc1 * s->ratio;
     float p0[2], p1[2], per[2], doff[2], fclk[2];
     if (s->harm > 0) {
@@ -274,8 +279,7 @@ float sherman_tick(Sherman *s, float x)
         float mf = s->mf + inc; int n = (int)mf;
         s->mf = mf - (float)n; s->mi = (s->mi + n) % L;
     } else {
-        float fc2 = sherman_mod_fc(s, s->sm_f2, s->k_env2, s->env);
-        fc2 = mx_clamp(fc2, 0.3f, s->fmax);
+        float fc2 = s->fc2c;
         fclk[0] = fclk1; fclk[1] = fc2 * s->ratio;
         p0[0] = s->ph1; p1[0] = s->ph1 + fclk[0] * s->dt;
         p0[1] = s->ph2; p1[1] = s->ph2 + fclk[1] * s->dt;
