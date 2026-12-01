@@ -129,6 +129,15 @@ check("preset: short, wrong-version and empty slots are refused",
       v["reject_short"] == v["reject_version"] == v["reject_empty"] == -1 and v["unchanged"] == 1,
       f"{v['reject_short']}/{v['reject_version']}/{v['reject_empty']}, chain {v['unchanged']}")
 
+# kit mix levels against the BD (909 style): the kick leads
+o = run([build("kitlevel", ["test/kitlevel.c", *DSP])])
+L = {m[0]: (float(m[1]), float(m[2])) for m in re.findall(r"lvl (\w+) peak_rel (\S+) k_rel (\S+)", o)}
+check("kit levels: every voice peaks >= 1 dB and >= 4 dB (K-loudness) under the BD",
+      len(L) == 12 and all(p <= -1.0 and k <= -4.0 for n, (p, k) in L.items() if n != "BD"),
+      " ".join(f"{n} {k:+.0f}" for n, (p, k) in L.items() if n != "BD"))
+check("kit levels: hats and cymbals well under the snare (K-loudness)",
+      all(L[n][1] < L["SD"][1] - 6 for n in ("CH", "OH", "CRASH", "RIDE")), f"SD {L['SD'][1]:+.1f}")
+
 # euclidean sequencer (dsp/seq.c)
 o = run([build("seqtest", ["test/seq.c", *DSP])])
 P = dict(re.findall(r"^(e\w+) ([xX.]+)$", o, re.M))
