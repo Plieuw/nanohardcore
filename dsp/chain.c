@@ -23,14 +23,11 @@
  *            87 PAR<>SER 88 ADSR->f1 89 ADSR->f2 (bipolar, 64 = 0) 90 clock bleed
  *            102 A 103 D 104 S 105 R 5 ADSR speed (0 = 4x) 106 clock ratio 50/100
  *            80 HI cut/flat/boost 81 LIMIT 82 minimum gate
- *   Mackie : 107 TRIM 108 LOW CUT 109 LOW 110 MID 9 MID FREQ (93 = 2.5 kHz) 111 HI 112 GAIN
- *            18 PAN 19 MUTE (MIDI only) 113 MAIN MIX
+ *   Mackie : 107 GAIN (TRIM) 111 HI 110 MID 9 MID FREQ (93 = 2.5 kHz) 109 LOW 113 VOLUME (MAIN MIX)
  *   Input  : 3 mode (0-63 TRIGGER: input fires the 909, 64+ AUDIO: 909 bypassed, input
  *            goes through Sherman + Mackie)
- *   Routing: 91 kit (SD..CB) through the Sherman (>= 64; default: straight to the Mackie)
- *            92 Mackie 2x oversampling (>= 64, default on; off = light, ~20 % less CPU)
- *   Chain  : 114 trigger sensitivity 115 hold-off 116 thru 117 out level
- *            118 Sherman -> Mackie line level 119 auto level
+ *   Routing: BD and the input through the Sherman, the kit (SD..CB) straight to the Mackie
+ *   Chain  : 114 trigger sensitivity 115 hold-off 116 thru
  *   Seq    : 32-39 LENGTH, 40-47 HITS, 48-55 ROTATION, 56-63 ACCENTS (track 1..8; not
  *            on channel 10, that is the kit), 76 input = clock, 77 MIDI clock,
  *            78 input triggers the BD, 79 input mode, 83 reset (seq.h);
@@ -51,7 +48,7 @@
 #define CLIP_ONSET_DB 14.f    /* TRIM where the first stage (U40A, ~11.5 dB hot at GAIN detent) clips at nominal level */
 #define WIN_MS 1.5f
 #define AUDIO_IN_GAIN 2.0f
-#define KIT_DIRECT 3.2f        /* CAL: kit straight to the Mackie at the level it has through the Sherman (defaults) */      /* AUDIO mode: guitar/line level -> ~kick level into Sherman */
+#define KIT_DIRECT 3.2f        /* CAL: kit straight to the Mackie at the level it would have through the Sherman (defaults) */      /* AUDIO mode: guitar/line level -> ~kick level into Sherman */
 
 MX_COLD void chain_init(Chain *c, float fs)
 {
@@ -75,9 +72,9 @@ MX_COLD void chain_init(Chain *c, float fs)
     c->k_sens = 0.5f; c->k_hold = 0.3f; c->k_thru = 0.f; c->k_out = 0.8f; c->k_line = 0.5f;
     c->autolvl = 1; c->autolvl_g = 1.f; c->dirty = 1;
     c->k_gmin = 0.02f;
-    c->k_acc_amt = 1.f; c->acc_fixed = 0; c->k_pan = 0.f; c->mute = 0; c->mute_g = 1.f;
+    c->k_acc_amt = 1.f; c->acc_fixed = 0; 
     c->mode = 0; c->grace_left = (int)(CHAIN_GRACE_S * fs); c->wet_g = 0.f; c->fmax_cap = 12000.f;
-    c->pan_l = c->pan_r = 1.f; c->thr_p = mx_exp2((-20.f - 40.f * c->k_sens) * 0.33219281f);
+    c->thr_p = mx_exp2((-20.f - 40.f * c->k_sens) * 0.33219281f);
     c->a_hp = mx_rc_coef(1.f / (2.f * MX_PI * 30.f), 1.f / fs);
     c->a_fast = mx_rc_coef(0.001f, 1.f / fs);
     c->a_slow = mx_rc_coef(0.030f, 1.f / fs);
@@ -234,17 +231,13 @@ MX_COLD void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 102: s->k_a = v; break;       case 103: s->k_d = v; break;
     case 104: s->k_s = v; break;       case 105: s->k_r = v; break;
     case 106: s->ratio = d2 < 64 ? 50.f : 100.f; s->fmax = c->fmax_cap; break;
-    case 107: m->k_trim = v; break;    case 108: m->lowcut = d2 >= 64; break;
+    case 107: m->k_trim = v; break;
     case 109: m->k_lo = ccpm(d2); break; case 110: m->k_mid = ccpm(d2); break;
-    case 111: m->k_hi = ccpm(d2); break; case 112: m->k_gain = v; break;
+    case 111: m->k_hi = ccpm(d2); break;
     case 9:   m->k_midf = v; break;                          /* MID FREQ sweep */
     case 113: m->k_main = v; break;
     case 114: c->k_sens = v; break;    case 115: c->k_hold = v; break;
-    case 116: c->k_thru = v; break;    case 117: c->k_out = v; break;
-    case 118: c->k_line = v; break;
-    case 119: c->autolvl = d2 >= 64; break;
-    case 91: c->kit_sh = d2 >= 64; break;                    /* kit through the Sherman */
-    case 92: c->mk.hq = d2 >= 64; break;                     /* Mackie 2x oversampling (off = light) */
+    case 116: c->k_thru = v; break;
     
     /* --- Yamaha XG channel CCs (GM2 sound controllers) --- */
     case 71: { /* Harmonic Content -> tone/snappy edge */
@@ -325,8 +318,6 @@ MX_COLD void chain_midi(Chain *c, uint8_t st, uint8_t d1, uint8_t d2)
     case 17: b->k_depth = ccpm(d2); break;                   /* sweep depth 0..2x (64 = stock) */
     /* Mackie channel strip: PAN (stereo out) and MUTE */
     case 3:  c->mode = d2 >= 64; break;                      /* input: TRIGGER / AUDIO */
-    case 18: c->k_pan = ccpm(d2); break;
-    case 19: c->mute = d2 >= 64; break;
     default: return;
     }
     if (!kit10) c->cc[d1] = d2;
@@ -469,9 +460,6 @@ static inline float kit_tick(Chain *c)
 void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t n)
 {
     if (c->dirty) {
-        /* PAN R486 (dual 10k): constant-power law, normalised so centre = unity per side */
-        float th = (mx_clamp(c->k_pan, -1.f, 1.f) + 1.f) * 0.25f * MX_PI;
-        c->pan_l = 1.41421356f * mx_cos(th); c->pan_r = 1.41421356f * mx_sin(th);
         /* auto level: undo the TRIM gain up to clip onset (what you'd do with MAIN on a
          * real desk), so past that point TRIM adds overdrive, not loudness */
         float tdb = mx_clamp(-15.f + 60.f * c->mk.k_trim, 0.f, CLIP_ONSET_DB);
@@ -539,24 +527,20 @@ void chain_process(Chain *c, const float *in, float *outL, float *outR, uint32_t
         float v, kit = 0.f;
         if (c->mode == 1) v = x * VOLT_PER_FS * AUDIO_IN_GAIN;                  /* AUDIO: 909 bypassed */
         else {
-            kit = kit_tick(c);
-            v = bd909_tick(&c->bd) + (c->kit_sh ? kit : 0.f)
+            kit = kit_tick(c);                     /* the kit goes straight to the Mackie */
+            v = bd909_tick(&c->bd)
               + (c->mode == 0 ? c->k_thru * x * VOLT_PER_FS : x * VOLT_PER_FS * AUDIO_IN_GAIN);   /* 909 (+AUDIO) */
-            if (c->kit_sh) kit = 0.f;
         }
         v = sherman_tick(&c->sh, v);
         v = mackie_tick(&c->mk, (v + kit * KIT_DIRECT) * LINE_MAX * 2.f * c->k_line);   /* kit: straight onto the line */
         float o = mx_clamp(v * OUT_SCALE * c->k_out * c->autolvl_g, -3.f, 3.f);
         o = o * (27.f + o * o) / (27.f + 9.f * o * o);    /* output soft limiter (Pade tanh) */
-        c->mute_g += (c->mute ? -1.f : 1.f) * (1.f / 220.f);          /* 5 ms mute ramp */
-        c->mute_g = mx_clamp(c->mute_g, 0.f, 1.f);
-        o *= c->mute_g;
         if (c->wet_g < 1.f) {                           /* 20 ms fade-in after the grace */
             c->wet_g += 1.f / (0.02f * c->fs); if (c->wet_g > 1.f) c->wet_g = 1.f;
             float d = c->mode != 0 ? x : 0.f;
             o = d + (o - d) * c->wet_g;
         }
-        if (outR) { outL[i] = o * c->pan_l; outR[i] = o * c->pan_r; }
+        if (outR) { outL[i] = o; outR[i] = o; }
         else outL[i] = o;
     }
 }

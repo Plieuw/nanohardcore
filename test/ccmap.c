@@ -20,13 +20,9 @@ int main(){
   memset(in,0,sizeof in); for(int t=FS/20;t<N-500;t+=FS/2) for(int i=0;i<220;i++) in[t+i]=0.05f;
   for(int i=0;i<220;i++) in[FS/20+FS*6/100+i]=0.05f;   /* second hit 60 ms later: hold-off decides */
   run(-1,0,rL,rR);
-  const char* names[]={"909 TUNE","909 DECAY","909 ATTACK","909 LEVEL","909 ACCENT","909 accent bron","909 pitch","909 sweep-diepte",
-    "Sh INPUT","Sh FREQ1","Sh RESO1","Sh L-B-H1","Sh CORR1","Sh FREQ2","Sh RESO2","Sh L-B-H2","Sh CORR2","Sh HARMONICS","Sh PAR/SER","Sh ADSR>f1","Sh ADSR>f2","Sh bleed",
-    "Sh A","Sh D","Sh S","Sh R","Sh ADSR-snelheid","Sh klokratio","Sh HI","Sh LIMIT","Sh min. gate",
-    "Mk TRIM","Mk LOW CUT","Mk LOW","Mk MID","Mk MID FREQ","Mk HI","Mk GAIN","Mk PAN","Mk MUTE","Mk MAIN",
-    "trig gevoelig","hold-off","thru","out","lijnniveau","auto level","input-modus"};
-  int ccs[]={20,21,22,23,14,15,16,17, 24,25,26,27,28,29,30,31,85,86,87,88,89,90, 102,103,104,105,5,106,80,81,82, 107,108,109,110,9,111,112,18,19,113, 114,115,116,117,118,119,3};
-  int vals[]={127,127,127,10,10,127,100,120,110,110,127,127,127,110,127,127,127,64,127,127,127,127,100,100,127,110,0,127,127,127,127,120,127,127,127,20,127,127,0,127,120,127,0,127,40,127,0,127};
+  const char* names[]={"909 TUNE","909 DECAY","909 ATTACK","909 LEVEL","909 ACCENT","909 accent bron","909 pitch","909 sweep-diepte","Sh INPUT","Sh FREQ1","Sh RESO1","Sh L-B-H1","Sh CORR1","Sh FREQ2","Sh RESO2","Sh L-B-H2","Sh CORR2","Sh HARMONICS","Sh PAR/SER","Sh ADSR>f1","Sh ADSR>f2","Sh bleed","Sh A","Sh D","Sh S","Sh R","Sh ADSR-snelheid","Sh klokratio","Sh HI","Sh LIMIT","Sh min. gate","Mk GAIN (TRIM)","Mk LOW","Mk MID","Mk MID FREQ","Mk HI","Mk VOLUME","trig gevoelig","hold-off","thru","input-modus"};
+  int ccs[]={20,21,22,23,14,15,16,17,24,25,26,27,28,29,30,31,85,86,87,88,89,90,102,103,104,105,5,106,80,81,82,107,109,110,9,111,113,114,115,116,3};
+  int vals[]={127,127,127,10,10,127,100,120,110,110,127,127,127,110,127,127,127,64,127,127,127,127,100,100,127,110,0,127,127,127,127,120,127,127,20,127,120,127,0,127,127};
   int n=sizeof(ccs)/sizeof(ccs[0]), bad=0;
   for(int k=0;k<n;k++){ run(ccs[k],vals[k],oL,oR); double dl=diff(oL,rL), dr=diff(oR,rR); double d=dl>dr?dl:dr;
     printf("CC %3d %-18s verschil %6.1f dB %s\n",ccs[k],names[k],d, d<-60?"  <-- GEEN EFFECT":""); if(d<-60) bad++; }

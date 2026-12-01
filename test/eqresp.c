@@ -5,7 +5,7 @@
 /* response of mackie_tick at small level, relative to flat settings: eqresp hi mid lo lowcut [midfreq 0..1] */
 static float MIDF = MK_MIDF_DEF;
 static double resp(float hi,float mid,float lo,int lc,double f){
-  static Mackie m; mackie_init(&m,44100); m.k_hi=hi; m.k_mid=mid; m.k_lo=lo; m.lowcut=lc; m.k_trim=0.25f; m.k_midf=MIDF; mackie_update(&m);
+  static Mackie m; mackie_init(&m,44100); m.k_hi=hi; m.k_mid=mid; m.k_lo=lo; (void)lc; m.k_trim=0.25f; m.k_midf=MIDF; mackie_update(&m);
   int n=44100; double sr=0,si=0; 
   for(int i=0;i<n;i++){ double x=0.05*sin(2*M_PI*f*i/44100.0); float y=mackie_tick(&m,(float)x);
     if(i>=n/2){ sr+=y*cos(2*M_PI*f*i/44100.0); si+=y*sin(2*M_PI*f*i/44100.0);} }
