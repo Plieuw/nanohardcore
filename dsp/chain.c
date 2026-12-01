@@ -48,7 +48,7 @@
 #define CLIP_ONSET_DB 14.f    /* TRIM where the first stage (U40A, ~11.5 dB hot at GAIN detent) clips at nominal level */
 #define WIN_MS 1.5f
 #define AUDIO_IN_GAIN 2.0f
-#define KIT_DIRECT 3.2f        /* CAL: kit straight to the Mackie at the level it would have through the Sherman (defaults) */      /* AUDIO mode: guitar/line level -> ~kick level into Sherman */
+#define KIT_DIRECT 2.85f       /* CAL: kit straight to the Mackie, 1 dB under its level through the Sherman (defaults) */      /* AUDIO mode: guitar/line level -> ~kick level into Sherman */
 
 MX_COLD void chain_init(Chain *c, float fs)
 {
@@ -439,21 +439,29 @@ static float detect(Chain *c, float x)
     return -1.f;
 }
 
-/* the kit voices after the BD: a silent voice costs one compare, no call */
+/* the kit voices after the BD: a silent voice costs one compare, no call.
+ * CAL: mix levels against the BD, 909 style: the kick leads, every other voice peaks at
+ * least ~4 dB under it (short-term K-weighted loudness: SD ~-4.5, toms ~-9, CP ~-11,
+ * OH ~-14, crash ~-15, RS ~-15, CH/ride ~-18, CB ~-11 dB; measured in test/kitlevel.c) */
+#define LV_SD   0.89f      /* -1 dB */
+#define LV_HH   0.79f      /* -2 dB  CH + OH */
+#define LV_CYM  0.84f      /* -1.5 dB crash + ride */
+#define LV_CB   0.63f      /* -4 dB  (an 808 voice, not on the 909) */
+#define LV_RS   0.79f      /* -2 dB */
 static inline float kit_tick(Chain *c)
 {
     float o = 0.f;
     int hh = c->hh.env_ch != 0.f || c->hh.env_oh != 0.f, cym = c->cym.env != 0.f, cb = c->cb.env != 0.f;
     if (hh || cym || cb) {
         metal_tick(&c->metal);                    /* the square bank only runs for a sounding metal voice */
-        if (hh) o += hh909_tick(&c->hh);
-        if (cym) o += cym909_tick(&c->cym);
-        if (cb) o += cb909_tick(&c->cb);
+        if (hh) o += LV_HH * hh909_tick(&c->hh);
+        if (cym) o += LV_CYM * cym909_tick(&c->cym);
+        if (cb) o += LV_CB * cb909_tick(&c->cb);
     }
-    if (c->sd.active) o += sd909_tick(&c->sd);
+    if (c->sd.active) o += LV_SD * sd909_tick(&c->sd);
     if (c->tom.env[0] != 0.f || c->tom.env[1] != 0.f || c->tom.env[2] != 0.f) o += tom909_tick(&c->tom);
     if (c->clap.active || c->clap.env_burst != 0.f || c->clap.env_tail != 0.f) o += clap909_tick(&c->clap);
-    if (c->rs.env != 0.f) o += rs909_tick(&c->rs);
+    if (c->rs.env != 0.f) o += LV_RS * rs909_tick(&c->rs);
     return o;
 }
 
