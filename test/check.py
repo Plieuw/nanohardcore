@@ -163,6 +163,10 @@ check("seq AUTO: trigger on the 16ths = a step per trigger",
       A["trigger16"]["kind"] == 1 and A["trigger16"]["res"] == 1 and near(A["trigger16"]["steps"], 16, 1), str(A["trigger16"]))
 check("seq AUTO: a 909 kick (audio) on the quarters = audio: plays the BD, 16ths in between, 120 BPM",
       A["audio"]["kind"] == 0 and A["audio"]["bd"] == 4 and A["audio"]["res"] == 4 and near(A["audio"]["steps"], 16, 3) and near(A["audio"]["bpm"], 120, 2), str(A["audio"]))
+check("seq AUTO: an inverted analog clock counts once per pulse, like the upright one",
+      A["clockinv"]["kind"] == 2 and A["clockinv"]["bd"] == 0 and near(A["clockinv"]["steps"], 16, 1), str(A["clockinv"]))
+check("seq AUTO: a weak inverted sync pulse (-58 dBFS, RD-6 style) is seen at TRIG SENS max, a step per pulse",
+      near(A["syncweak"]["steps"], 16, 1), str(A["syncweak"]))
 check("seq: manual PULS = a step per edge, PULS 24 = a step per 6, no BD from pulses",
       "puls1_pulses 48 puls1_trigs 0" in o and "puls24_pulses 8 puls24_trigs 0" in o, " / ".join(re.findall(r"puls\d+_pulses \d+ puls\d+_trigs \d+", o)))
 check("seq: kick x4 = 16ths at a quarter of the kick period", "x4_at 6000 12000 18000" in o, re.search(r"x4_at [\d ]+", o).group(0))

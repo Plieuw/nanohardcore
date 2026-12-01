@@ -74,7 +74,7 @@ MX_COLD void chain_init(Chain *c, float fs)
     c->k_gmin = 0.02f;
     c->k_acc_amt = 1.f; c->acc_fixed = 0; 
     c->mode = 0; c->grace_left = (int)(CHAIN_GRACE_S * fs); c->wet_g = 0.f; c->fmax_cap = 12000.f;
-    c->thr_p = mx_exp2((-20.f - 40.f * c->k_sens) * 0.33219281f);
+    c->thr_p = mx_exp2((-20.f - 55.f * c->k_sens) * 0.33219281f);
     c->a_hp = mx_rc_coef(1.f / (2.f * MX_PI * 30.f), 1.f / fs);
     c->a_fast = mx_rc_coef(0.001f, 1.f / fs);
     c->a_slow = mx_rc_coef(0.030f, 1.f / fs);
@@ -374,6 +374,11 @@ static int ic_kind_vote(const Chain *c)
 /* one sample; returns 1 when a square event is to be handled now (*kind = clock/trigger) */
 static int ic_tick(Chain *c, float x, int *kind)
 {
+    /* either polarity: a sync pulse can arrive inverted (input stage, AC coupling). The
+     * first strong edge sets the polarity; the AC-coupled undershoot of the other edge
+     * then does not count as a second event. */
+    if (!c->ic_pol && x * x > c->thr_p) c->ic_pol = x > 0.f ? 1 : -1;
+    x = c->ic_pol < 0 ? -x : x;
     float p = x > 0.f ? x * x : 0.f;
     if (c->ic_sq_age < 0xffffffu) c->ic_sq_age++;
     const uint32_t decide = (uint32_t)(IC_DECIDE_MS * 1e-3f * c->fs), endn = (uint32_t)(IC_END_MS * 1e-3f * c->fs);
@@ -420,7 +425,7 @@ static float detect(Chain *c, float x)
     c->slow = p + c->a_slow * (c->slow - p);
     if (c->holdoff > 0) c->holdoff--;
 
-    float thr_db = -20.f - 40.f * c->k_sens;          /* -20..-60 dBFS */
+    float thr_db = -20.f - 55.f * c->k_sens;          /* -20..-75 dBFS (was -60; beta17: RD-6 sync out) */
     if (c->window > 0) {                                /* measuring accent */
         if (r > c->peak) c->peak = r;
         if (--c->window == 0) {

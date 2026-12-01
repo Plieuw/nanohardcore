@@ -38,16 +38,19 @@ int main(void)
      * The BD track is silent here, so trig_count = BD hits played straight from the input. */
     static float in[96000], oL[96000], oR[96000];
     static BD909 kick;
-    const char *name[5] = { "clock16", "clock24", "trigger", "audio", "trigger16" };
-    for (int w = 0; w < 5; w++) {
+    const char *name[7] = { "clock16", "clock24", "trigger", "audio", "trigger16", "clockinv", "syncweak" };
+    for (int w = 0; w < 7; w++) {
         for (int i = 0; i < 96000; i++) in[i] = 0.f;
         if (w == 0) for (int i = 0; i < 96000; i++) in[i] = (i % 6000) < 3000 ? 0.5f * (1.f - (i % 6000) / 9000.f) : 0.f;   /* 16ths, 50 %, AC sag */
         if (w == 1) for (int i = 0; i < 96000; i++) in[i] = (i % 1000) < 500 ? 0.5f : 0.f;                                 /* DIN sync 24 ppqn */
         if (w == 2) for (int i = 0; i < 96000; i++) in[i] = (i % 24000) < 96 ? 0.6f : 0.f;                                /* 2 ms trigger, quarters */
         if (w == 4) for (int i = 0; i < 96000; i++) in[i] = (i % 6000) < 96 ? 0.6f : 0.f;                                 /* 2 ms trigger, 16ths */
+        if (w == 5) for (int i = 0; i < 96000; i++) in[i] = (i % 6000) < 3000 ? -0.5f * (1.f - (i % 6000) / 9000.f) : 0.f;  /* inverted clock, 16ths */
+        if (w == 6) for (int i = 0; i < 96000; i++) { int ph = i % 6000; in[i] = ph < 240 ? -0.0012f : ph < 480 ? 0.0003f : 0.f; }   /* weak, inverted 5 ms sync pulse (-58 dBFS) with undershoot */
         if (w == 3) { bd909_init(&kick, 48000); bd909_set(&kick, .5f, .5f, .5f, 1.f);                                     /* a 909 kick, quarters */
             for (int i = 0; i < 96000; i++) { if (i % 24000 == 0) bd909_trigger(&kick, 1.f); in[i] = .1f * bd909_tick(&kick); } }
         chain_init(&c, 48000); c.grace_left = 0; c.wet_g = 1.f; chain_midi(&c, 0xB0, SEQ_CC_HITS, 0);
+        if (w == 6) chain_midi(&c, 0xB0, 114, 127);                    /* TRIG SENS max: -75 dBFS */
         chain_process(&c, in, oL, oR, 96000);
         printf("auto_%s kind %d steps %u bd %u bpm %d res %d\n", name[w], c.seq.kind, c.seq.pulses, c.bd_count, seq_input_bpm(&c.seq), c.seq.res);
     }
