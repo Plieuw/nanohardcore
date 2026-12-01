@@ -161,6 +161,8 @@ typedef struct {                        /* Luban-Lite aicfb_screeninfo (zoals 0x
 } FbInfo;
 
 enum { WAIT = 0, ON = 1, FAULT = 2 };
+#define UI_ANIM_MS 125u   /* bewegend beeld zonder knopbediening: hoogstens ~8 fps */
+
 static struct {
     uint32_t started, t0, state, boot_t0, last_draw, back, deb_a, deb_b, a, b, sig, cpu_t, spl_t, spl_shown, preset_shown;
     uint8_t preset_save, preset_load;   /* laatst doorgegeven tellers van de UI */
@@ -350,8 +352,10 @@ uint32_t nc_hc_ui_tick(void)
     {   /* afteltimer van de aan/uit-knop, met dezelfde schaal als de Livtra-UI (0x4001b026):
          * < 200 ms niets, daarna 0..1000 tot 1500 ms; daar zet de native code de pedal uit */
         uint32_t ms = nc_hc_pwr[0];
+        uint16_t pp = S.ui.power_pm;
         S.ui.power_pm = (uint16_t)(ms < 200u ? 0u : ms > 1499u ? 1000u : (ms - 200u) * 1000u / 1300u);
         if (ms >= 200u && !S.ui.power_pm) S.ui.power_pm = 1;
+        if (S.ui.power_pm != pp) S.ui.dirty = 1;            /* afteltimer: meteen tekenen */
         nc_hc_pwr[2] = S.ui.power_pm;
     }
     if (now - S.cpu_t >= 500u) {                        /* CPU-meter: 2x per seconde, in stappen van 5% */
@@ -366,10 +370,10 @@ uint32_t nc_hc_ui_tick(void)
         char *e = S.spl_msg; const char *w = spl_tag == 'P' ? "PRESETS LEZEN " : spl_tag == 'E' ? "ENV LEZEN " : "SPL LEZEN ";
         while (*w) *e++ = *w++;
         e = put_u(e, nc_hc_spl[2] ? nc_hc_spl[1] * 100u / nc_hc_spl[2] : 0u); *e++ = '%'; *e = 0;
-        S.ui.msg = S.spl_msg; S.ui.msg_until = now + 1500u;
+        S.ui.msg = S.spl_msg; S.ui.msg_until = now + 1500u; S.ui.dirty = 1;
     } else if (nc_hc_spl[0] >= 2 && S.spl_shown != nc_hc_spl[5]) {
         S.spl_shown = nc_hc_spl[5];
-        S.ui.msg = nc_hc_spl[0] == 2 ? "LEZEN KLAAR" : "LEZEN FOUT"; S.ui.msg_until = now + 4000u;
+        S.ui.msg = nc_hc_spl[0] == 2 ? "LEZEN KLAAR" : "LEZEN FOUT"; S.ui.msg_until = now + 4000u; S.ui.dirty = 1;
     }
     /* fase C: preset bewaard of geladen, of een leeg slot */
     if (S.preset_shown != nc_hc_preset_done) {
@@ -380,7 +384,7 @@ uint32_t nc_hc_ui_tick(void)
         while (*w) *e++ = *w++;
         if (nc_hc_preset_state != 3u) { *e++ = ' '; e = put_u(e, nc_hc_preset_slot_now); }
         *e = 0;
-        S.ui.msg = S.preset_msg; S.ui.msg_until = now + 2000u;
+        S.ui.msg = S.preset_msg; S.ui.msg_until = now + 2000u; S.ui.dirty = 1;
         /* A+B bewaart dan in hetzelfde slot als het laatst geladen/bewaarde */
         if (nc_hc_preset_slot_now >= 1u && nc_hc_preset_slot_now <= CHAIN_PRESET_SLOTS)
             S.ui.preset_slot = (uint8_t)nc_hc_preset_slot_now;
@@ -389,9 +393,14 @@ uint32_t nc_hc_ui_tick(void)
     if (now - S.boot_t0 < VEC_BOOT_MS) {
         if (since >= 50u) present(now, 1);                /* opstartscherm: ~20 fps */
     } else if (since >= 16u) {
-        /* alleen tekenen als het beeld verandert (knoppen, MIDI, trigger, melding) */
+        /* alleen tekenen als het beeld verandert. Een knop: meteen (tot ~60 fps). Alleen
+         * beweging (sequencerstap, triggerlampje, MIDI): hoogstens UI_ANIM_MS. Een frame
+         * kost ~20 ms CPU; bij een snelle klok tekende het scherm elke stap en duwde het de
+         * audio over de grens (beta13: CPU LIMIT 108 %). */
         uint32_t sig = hcui_signature(&S.ui, c, now);
-        if (S.ui.dirty || sig != S.sig || S.last_draw - S.boot_t0 < VEC_BOOT_MS) { S.sig = sig; present(now, 0); }
+        if (S.ui.dirty || S.last_draw - S.boot_t0 < VEC_BOOT_MS || (sig != S.sig && since >= UI_ANIM_MS)) {
+            S.sig = sig; present(now, 0);
+        }
     }
     return wait;
 }
