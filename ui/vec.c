@@ -283,11 +283,9 @@ static float u01(uint32_t h) { return (float)(h >> 8) * (1.f / 16777216.f); }
 static void stars(VecFb *fb, float t)
 {
     const float cx = fb->w * .5f, cy = fb->h * .46f, k = (float)(fb->w < fb->h ? fb->w : fb->h) / 240.f;
-    /* travelled distance: slow drift + a warp burst that ends around 1.1 s */
-    float S = 0.00006f * t + 1.6f * smooth(t / 1100.f);
-    float w = vclamp(t / 1100.f, 0.f, 1.f);
-    float speed = 0.00006f + 1.6f * 6.f * w * (1.f - w) / 1100.f;   /* dS/dt */
-    float trail = vclamp(speed * 90.f, 0.004f, 0.16f);   /* streak length in depth units */
+    /* a calm, slow drift (the warp burst jumped at the pedal's ~10 fps: it glitched) */
+    float S = 0.00005f * t;
+    float trail = 0.004f;                                /* points, no streaks */
     for (uint32_t i = 0; i < 72; i++) {
         uint32_t h = hash(i * 0x9e3779b9u + 0x1234567u);
         float ux = u01(h) * 2.f - 1.f, uy = u01(hash(h)) * 2.f - 1.f;
@@ -335,4 +333,10 @@ void vec_boot(VecFb *fb, uint32_t t_ms)
     float sw = vec_text_width(SUB, sh);
     VecBudget sb = (float)vec_text_segments(SUB) * smooth((t - 1900.f) / 700.f) * 1.0001f;
     if (t >= 1900.f) vec_text(fb, (W - sw) * .5f, cy + 16.f, sh, 0.f, SUB, TEAL, 1.f, &sb);
+
+    /* a quiet loading bar under it: a faint track that fills evenly until the chain runs */
+    float bw = W * .5f, bx = (W - bw) * .5f, by = cy + 38.f;
+    float f = vclamp(t / (float)VEC_BOOT_MS, 0.f, 1.f);
+    vec_line(fb, bx, by, bx + bw, by, TEAL, .18f);
+    if (f > 0.f) vec_line(fb, bx, by, bx + bw * f, by, TEAL, .75f);
 }
