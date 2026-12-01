@@ -1,6 +1,6 @@
 /* mackie.c - Mackie 1202-VLZ PRO channel 1-4, LINE IN -> MAIN OUT, from the schematic
  * (main board 990-217-00 rev B, sheet 1, channel 1). Everything after the input runs at
- * 2x the host rate up to U11A (the drive); EQ and output stages at 1x since beta19.
+ * the host rate (beta20; ADAA on the drive stage).
  *
  *  PREAMP  Q5/Q1 2SA1084 pair, emitters joined by R151 3R32 + TRIM R164; U7A/U7B (NJM2068,
  *          +-16 V) servo the emitters through R641/R642 5k11:
@@ -43,8 +43,7 @@
 #define R570 2e3f
 #define R555 36e3f
 
-static const float HB[MK_HB] = { 0.316382109f, -0.100428285f, 0.054581228f, -0.033495689f, 0.021144010f,
-                                 -0.013162919f, 0.007865202f, -0.004378397f, 0.002187973f, -0.001012556f };
+
 
 
 
@@ -187,40 +186,21 @@ MX_COLD void mackie_init(Mackie *m, float fs)
     mackie_update(m);
 }
 
-/* the input stage at 2x: TRIM (the drive) clips U7A/U7B, with ADAA, then U11A.
- * beta19: only this part is oversampled; the EQ and the output stages run at 1x
- * (the whole strip at 2x pushed the pedal over its audio deadline). */
-static float front2x(Mackie *m, float v)
+/* the strip at 1x. beta19 (the drive at 2x) and beta18 (all at 2x) pushed the pedal over
+ * its audio deadline; beta17 (all 1x, plain clipping) fitted. The drive (TRIM clips
+ * U7A/U7B) keeps ADAA-1 against aliasing; its half-sample averaging is made up by a 3-tap
+ * high boost (-0.2 dB @10 kHz, -0.6 dB @16 kHz after compensation). */
+float mackie_tick(Mackie *m, float v)
 {
     float vb1 = v * K_LINE, vb2 = 0.f;
     float i = (vb1 - vb2) / m->rg;
     float u7a = adaa(&m->c7a, vb1 + i * R641);
     float u7b = adaa(&m->c7b, vb2 - i * R641);
-    return clipf(K_DIFF * (u7a - u7b));                    /* U11A (inputs already bounded) */
-}
-
-float mackie_tick(Mackie *m, float v)
-{
-    /* halfband interpolation: even = delayed input, odd = halfway sample */
-    /* mirrored rings: the history is always contiguous (oldest first), no shifting */
-    int ui = m->upi = m->upi == 2 * MK_HB - 1 ? 0 : m->upi + 1;
-    m->up[ui] = m->up[ui + 2 * MK_HB] = v;
-    const float *u = &m->up[ui + 1];                        /* 2*MK_HB history, newest last */
-    float even = u[MK_HB - 1], odd = 0.f;
-    for (int k = 0; k < MK_HB; k++) odd += HB[k] * (u[MK_HB - 1 - k] + u[MK_HB + k]);
-    odd *= 2.f;
-    float w0 = front2x(m, even), w1 = front2x(m, odd);
-    /* halfband decimation */
-    const int L = 4 * MK_HB + 2;                           /* history of 2x samples */
-    int di = m->dni = m->dni == L - 1 ? 0 : m->dni + 1;
-    m->dn[di] = m->dn[di + L] = w0;
-    di = m->dni = m->dni == L - 1 ? 0 : m->dni + 1;
-    m->dn[di] = m->dn[di + L] = w1;
-    const float *d = &m->dn[di + 1];
-    const int c = L - 1 - (2 * MK_HB - 1);                 /* centre tap index (odd phase) */
-    float y = 0.5f * d[c];
-    for (int k = 0; k < MK_HB; k++) y += HB[k] * (d[c - 1 - 2 * k] + d[c + 1 + 2 * k]);
-    /* the rest of the strip at 1x */
+    float y = clipf(K_DIFF * (u7a - u7b));                 /* U11A (inputs already bounded) */
+    {   /* ADAA averages two samples: give the top back ([-a, 1+2a, -a], a = 0.12) */
+        float z = (1.f + 2.f * 0.12f) * m->hf1 - 0.12f * (y + m->hf2);
+        m->hf2 = m->hf1; m->hf1 = y; y = z;
+    }
     {   /* sweep mid (TDF-II), in the same U27B stage */
         float x = y;
         y = m->mb0 * x + m->mz1;
